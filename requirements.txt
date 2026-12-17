@@ -1,0 +1,10 @@
+numpy
+pandas
+scipy
+scikit-learn
+lightgbm
+torch
+chronos-forecasting
+matplotlib
+h5py
+netCDF4

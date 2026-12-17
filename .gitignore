@@ -1,0 +1,22 @@
+# Virtual environments
+.venv/
+.venv-cuda/
+__pycache__/
+*.py[cod]
+.pytest_cache/
+
+# Large local data and trained artifacts (not part of the source repository)
+data/
+models/
+
+# Local tooling / dumps / binaries / logs
+.gigacode/
+*.exe
+repo_dump.txt
+*.log
+
+# OS / editor files
+.DS_Store
+Thumbs.db
+.idea/
+.vscode/
