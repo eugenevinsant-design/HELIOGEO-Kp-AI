@@ -20,6 +20,19 @@
 
 Ансамбль пяти моделей v2 (`stride=3`, сопоставленная тестовая выборка n = 5 811) на горизонтах 3/6/10 ч даёт 44.6% / 40.7% / 38.0% ±0.5; на 24 ч — 33.0% (на тех же строках StormTransformer v2 — 33.4%). Ансамбль не покрывает горизонт 1 ч.
 
+### Tiered 3-часовой эксперимент (отдельная модель)
+
+Отдельная от роутера модель для Kp-бина на 3 ч вперёд с допуском по истинному Kp (0–4 ±1.0; 4–6 ±0.7; 6–9 ±0.5). Основная метрика — **tier accuracy**; точечное решение — точное байесовское правило. Артефакты лежат в `models/tiered_3h_v1/` и не перезаписывают `v2`, `ensemble_v2`, `horizon_best_v1`.
+
+| Split | Модель | Tier acc | Weighted MAE | ±0.5 | MAE | CRPS |
+|---|---|---:|---:|---:|---:|---:|
+| val 2023 | `tiered_ensemble` | 82.7% | 0.772 | 42.9% | 0.705 | 0.491 |
+| test 2024–2025 | `tiered_ensemble` | 83.1% | 0.781 | 45.1% | 0.690 | 0.483 |
+| test 2024–2025 | `lgbm_bag` | 82.3% | 0.795 | 44.9% | 0.702 | 0.492 |
+| test 2024–2025 | `transformer_bag` | 82.5% | 0.785 | 44.5% | 0.695 | 0.488 |
+
+На общем пересечении строк со старым 3h-кэшем (n = 17 428) ансамбль даёт 83.1% против 81.9% у старого transformer и 81.1% у старого LGBM; парные day-block bootstrap 95% CI разницы: +1.22 п.п. [+0.72; +1.70] и +2.04 п.п. [+1.43; +2.68] (старые модели обучались под глобальный ±0.5, это переоценка в tier-постановке). На Kp≥6 точечная tier accuracy ансамбля остаётся низкой (0.7%, n = 296), а G1+ recall по точечному правилу — 6.9% (у старого transformer 27.3%): truth-зависимое байесовское правило редко выбирает штормовые значения из-за малой априорной вероятности бурь, поэтому событийные и вероятностные метрики следует читать вместе с точечными. Температуры, веса смеси и early stopping выбраны только на validation 2023.
+
 Подробные отчёты:
 
 - [`HORIZON_BEST_REPORT.md`](HORIZON_BEST_REPORT.md) — выбор лучшей модели на каждый горизонт;
@@ -27,6 +40,8 @@
 - [`MODEL_REPORT.md`](MODEL_REPORT.md) — история и описание конвейеров v1/v2;
 - [`RESULTS.md`](RESULTS.md) — основные этапы исследования;
 - [`HELIO_FORECAST_REPORT.md`](HELIO_FORECAST_REPORT.md) — эмпирические формулы/наукаст;
+- [`TIERED_3H_REPORT.md`](TIERED_3H_REPORT.md) — отдельная 3-часовая модель с tier-зависимым допуском (0–4 ±1.0, 4–6 ±0.7, 6–9 ±0.5);
+- [`TIERED_3H_COMPARISON.md`](TIERED_3H_COMPARISON.md) — переоценка старых 3h-моделей и новой модели в tier-постановке на общих строках;
 - [`project_report/report.md`](project_report/report.md) — сводный отчёт проекта.
 
 ## Причинный контракт
@@ -54,9 +69,12 @@ start.bat               вспомогательный скрипт запуск
 - `swxlib/probability.py` — нормировка распределений, температура, пороги, CRPS/NLL/Brier.
 - `swxlib/stacked_ensemble.py` — ансамбль пяти моделей и работа с кэшами.
 - `swxlib/distributional_lgbm.py` — LightGBM / Physical GLM / Transition.
+- `swxlib/tiered_3h.py` — отдельная 3-часовая tier-модель: truth-зависимый допуск, точное байесовское точечное правило, LightGBM bagging с двумя boosted-целями (`tier`, `weighted`), `TieredTransformer`, tier-температуры и validation-only смесь.
 - `scripts/horizon_best.py` — пайплайн роутера: `--train-h1`, `--collect`, `--fit`, `--predict`.
 - `scripts/ensemble.py` — сборка и подгонка ансамбля v2.
 - `scripts/evaluate_horizon_best.py`, `scripts/evaluate_ensemble.py` — независимая сверка метрик и генерация отчётов.
+- `scripts/tiered_3h.py` — стадии `smoke/lgbm/transformer/assemble/all` для отдельной tier-модели (артефакты в `models/tiered_3h_v1/`).
+- `scripts/compare_tiered_3h.py` — сравнение tier-модели со старыми 3h-кэшами на точном пересечении строк.
 
 ## Установка и запуск
 
@@ -83,6 +101,18 @@ py -3.13 scripts\horizon_best.py --collect --chunk-size 32 --device auto
 py -3.13 scripts\horizon_best.py --fit
 ```
 
+Отдельная tier-модель для 3 ч (не затрагивает артефакты `v2`, `ensemble_v2`, `horizon_best_v1`):
+
+```powershell
+py -3.13 scripts\tiered_3h.py --stage smoke --device cpu --threads 2
+py -3.13 scripts\tiered_3h.py --stage lgbm --threads 6 --device cpu
+py -3.13 scripts\tiered_3h.py --stage transformer --threads 8 --device cuda
+py -3.13 scripts\tiered_3h.py --stage assemble
+.\.venv\Scripts\python.exe scripts\compare_tiered_3h.py
+```
+
+Стадии сохраняют `config.json`; `--stage assemble` перечитывает его, поэтому сборка воспроизводима без повторного указания параметров обучения.
+
 Проверка отчётов и тесты:
 
 ```powershell
@@ -97,4 +127,5 @@ python -m unittest discover -s scripts -p "test_heliogeo_*.py"
 - Срез предобучения Chronos-2 неизвестен; утечка через предобучение не исключена. На валидации температурная калибровка Chronos-2 упиралась в верхнюю границу T = 4.0, и Chronos-2 не выбран ни на одном горизонте.
 - Для 6/10/24 ч используется один checkpoint StormTransformer v2 с разными горизонтными головами, а не три независимых набора весов.
 - Различия между несколькими лучшими моделями на 1, 3, 10 и 24 ч находятся в пределах статистической неопределённости; см. парные CI в отчётах.
+- Отдельная tier-модель для 3 ч использует truth-зависимый допуск; при таком допуске байесовское точечное правило редко выбирает штормовые значения из-за малой априорной вероятности бурь, а число событий Kp≥6 в тесте мало. Её точечные и событийные метрики (G1+/G3+) следует читать вместе; см. `TIERED_3H_REPORT.md`.
 - В репозитории также сохранены исследовательские скрипты и отчёты предыдущих итераций (v1); их метрики относятся к прежнему протоколу и напрямую не сравнимы с текущими результатами ±0.5.
