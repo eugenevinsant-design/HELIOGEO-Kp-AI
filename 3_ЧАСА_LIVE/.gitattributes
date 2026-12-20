@@ -1,0 +1,2 @@
+# Preserve exact bytes so SHA256SUMS.txt stays valid after clone/checkout.
+* -text

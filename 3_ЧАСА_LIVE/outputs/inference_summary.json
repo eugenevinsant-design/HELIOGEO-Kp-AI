@@ -1,0 +1,71 @@
+{
+  "model_name": "LIVE — Прогноз на 3 часа",
+  "package": "C:\\Users\\Евгений\\Desktop\\DATA\\3_ЧАСА_LIVE",
+  "generated_utc": "2026-12-20T02:22:53+00:00",
+  "live_contract": {
+    "raw_columns": [
+      "speed",
+      "density",
+      "bt",
+      "by_gsm",
+      "bz_gsm",
+      "dst",
+      "kp",
+      "sunspot_number_raw",
+      "solar_flux_f107_raw"
+    ],
+    "kp_truth_source": "GFZ_daily_file",
+    "solar_indices_source": "GFZ_daily_file",
+    "solar_wind_source": "OMNI2_hourly_archive",
+    "dst_source": "OMNI2_hourly_archive"
+  },
+  "config": {
+    "years_train": [
+      1995,
+      2022
+    ],
+    "years_val": [
+      2023
+    ],
+    "years_test": [
+      2024,
+      2025
+    ],
+    "horizon_hours": 3,
+    "observation_lag_hours": 1,
+    "kp_publication_delay_hours": 1,
+    "issue_phase_features": true,
+    "context_length": 72
+  },
+  "splits": {
+    "val": {
+      "rows_hourly": 8604,
+      "storm_rows_hourly": 239,
+      "times_match_saved": true,
+      "max_abs_truth_diff_vs_saved": 3.178914393942023e-07,
+      "max_abs_pmf_diff_vs_saved": 3.968710826640631e-08,
+      "tier_accuracy": 0.8398419339841934,
+      "tier_weighted_mae": 0.7484890748489075,
+      "kp_mae": 0.6851077018441034,
+      "kp_rmse": 0.9054848908434886,
+      "kp_accuracy_0_5": 0.4406090190609019,
+      "storm_mean_truth": 5.771269177126919,
+      "storm_mean_tier_point": 3.9972105997210603
+    },
+    "test": {
+      "rows_hourly": 17449,
+      "storm_rows_hourly": 758,
+      "times_match_saved": true,
+      "max_abs_truth_diff_vs_saved": 3.178914393942023e-07,
+      "max_abs_pmf_diff_vs_saved": 4.490524280198471e-08,
+      "tier_accuracy": 0.8360937589546679,
+      "tier_weighted_mae": 0.7643581703413213,
+      "kp_mae": 0.6791411160142892,
+      "kp_rmse": 0.9075312346378018,
+      "kp_accuracy_0_5": 0.4584216860565075,
+      "storm_mean_truth": 5.923482849604222,
+      "storm_mean_tier_point": 4.322339489885664
+    }
+  },
+  "elapsed_seconds": 17.25
+}

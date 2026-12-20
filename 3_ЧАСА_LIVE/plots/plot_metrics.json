@@ -1,0 +1,59 @@
+{
+  "_meta": {
+    "bundle": "model\\ensemble_predictions.npz",
+    "row_rule": "latest_issue",
+    "display_only_note": "Static plots show one issue row per target bin; latest_issue is the operational latest forecast (issue=T-1h, causal cutoff=T-2h). Formal target-bin evaluation uses max score over all hourly rows (TASK_SPEC.md) and is reported separately.",
+    "sharp_gamma": 7.0,
+    "peak_std_k": 1.5,
+    "display_lead_bins": 1,
+    "peak_display_note": "Peak scenario is display-only: sharp_gamma + peak_std_k * sigma_gamma, then optionally shifted left by display_lead_bins target bins (3h each). It is NOT a causal forecast, does not alter model probabilities/alerts/formal metrics, and the raw causal sharp forecast is shown separately as a dotted line."
+  },
+  "val_2023": {
+    "bins": 2876,
+    "storm_bins": 80,
+    "mae_expected_kp": 1.3646079929051502,
+    "mae_sharp_kp": 0.6260700242997921,
+    "mae_peak_display_kp": 0.6743364874228504,
+    "mae_tier_point": 0.6394297667590346,
+    "corr_expected_kp": 0.7708052594090589,
+    "corr_sharp_kp": 0.7708658442126242,
+    "sharp_gamma": 7.0,
+    "threshold": 0.17186066213926754
+  },
+  "test_2024": {
+    "bins": 2908,
+    "storm_bins": 97,
+    "mae_expected_kp": 1.4300095041092424,
+    "mae_sharp_kp": 0.622706850102873,
+    "mae_peak_display_kp": 0.6830868662880744,
+    "mae_tier_point": 0.6343420473077275,
+    "corr_expected_kp": 0.781363358320754,
+    "corr_sharp_kp": 0.7847769014492529,
+    "sharp_gamma": 7.0,
+    "threshold": 0.17186066213926754
+  },
+  "test_2025": {
+    "bins": 2917,
+    "storm_bins": 156,
+    "mae_expected_kp": 1.1417199305898686,
+    "mae_sharp_kp": 0.6166591382327471,
+    "mae_peak_display_kp": 0.7583977354900688,
+    "mae_tier_point": 0.6370700556657585,
+    "corr_expected_kp": 0.8026840444417177,
+    "corr_sharp_kp": 0.804192145006986,
+    "sharp_gamma": 7.0,
+    "threshold": 0.17186066213926754
+  },
+  "test_2024_2025": {
+    "bins": 5825,
+    "storm_bins": 253,
+    "mae_expected_kp": 1.2856420043743046,
+    "mae_sharp_kp": 0.6196783221157215,
+    "mae_peak_display_kp": 0.720826512251503,
+    "mae_tier_point": 0.6357081589610108,
+    "corr_expected_kp": 0.8033373722268285,
+    "corr_sharp_kp": 0.8052924516893409,
+    "sharp_gamma": 7.0,
+    "threshold": 0.17186066213926754
+  }
+}

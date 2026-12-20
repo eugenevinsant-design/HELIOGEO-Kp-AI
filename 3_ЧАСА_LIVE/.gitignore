@@ -1,0 +1,4 @@
+# Mutable live state (feeds, accumulations, latest predictions) is local only
+state/
+__pycache__/
+*.pyc

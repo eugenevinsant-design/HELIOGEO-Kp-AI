@@ -1,0 +1,200 @@
+{
+  "model_name": "LIVE — Прогноз на 3 часа",
+  "schema": "tiered_3h_live_v1",
+  "generated_utc": "2026-12-20T02:23:28+00:00",
+  "mode": "replay",
+  "issue_time_utc": "2025-06-15T12:00:00Z",
+  "target_bin_utc": "2025-06-15T15:00:00Z",
+  "horizon_hours": 3,
+  "status": "ok",
+  "ok": true,
+  "quality": {
+    "ok": true,
+    "status": "ok",
+    "reasons": [],
+    "mode": "replay",
+    "issue_time_utc": "2025-06-15T12:00:00",
+    "context_rows_available": 266965,
+    "required_context_rows": 72,
+    "coverage_72h": 1.0,
+    "last_wind_age_hours_including_lag": 1.0,
+    "thresholds": {
+      "min_wind_coverage": 0.5,
+      "max_wind_age_hours": 6.0,
+      "observation_lag_hours": 1,
+      "max_kp_age_hours_since_close": 12.0
+    },
+    "sources": {
+      "speed": {
+        "last_utc": "2025-06-15T11:00:00",
+        "age_hours": 1.0
+      },
+      "density": {
+        "last_utc": "2025-06-15T11:00:00",
+        "age_hours": 1.0
+      },
+      "bt": {
+        "last_utc": "2025-06-15T11:00:00",
+        "age_hours": 1.0
+      },
+      "by_gsm": {
+        "last_utc": "2025-06-15T11:00:00",
+        "age_hours": 1.0
+      },
+      "bz_gsm": {
+        "last_utc": "2025-06-15T11:00:00",
+        "age_hours": 1.0
+      },
+      "dst": {
+        "last_utc": "2025-06-15T11:00:00",
+        "age_hours": 1.0
+      },
+      "kp": {
+        "last_utc": "2025-06-15T11:00:00",
+        "age_hours": 1.0
+      }
+    },
+    "latest_raw": {
+      "time_utc": "2025-06-15T11:00:00",
+      "missing": true,
+      "speed": 492.0,
+      "density": 4.6,
+      "bt": 6.8,
+      "by_gsm": 0.3,
+      "bz_gsm": -2.5,
+      "dst": -13.0,
+      "kp": 2.3333333333333335,
+      "wind_source": "OMNI2_archive",
+      "mag_source": "OMNI2_archive",
+      "dst_source": "OMNI2_archive"
+    },
+    "details": {
+      "age_hours_including_lag": 1.0,
+      "kp": {
+        "last_bin_start_utc": "2025-06-15T09:00:00",
+        "last_bin_close_utc": "2025-06-15T12:00:00",
+        "last_valid_raw_utc": "2025-06-15T11:00:00",
+        "age_hours_since_close": 0.0
+      }
+    }
+  },
+  "feeds": {
+    "mode": "replay_archive",
+    "archive_revision_aware": false,
+    "issue_time_utc": "2025-06-15T12:00:00",
+    "frame_last_utc": "2025-06-15T12:00:00",
+    "gfz_source": "C:\\Users\\Евгений\\Desktop\\DATA\\3_ЧАСА_LIVE\\data\\gfz\\Kp_ap_Ap_SN_F107_since_1932.txt",
+    "raw_counts": {
+      "mag": 0,
+      "wind": 0,
+      "kp_est": 0,
+      "kyoto_dst": 0
+    },
+    "wind_last_utc": "2025-06-15T12:00:00",
+    "mag_last_utc": "2025-06-15T12:00:00",
+    "dst_last_utc": "2025-06-15T12:00:00",
+    "kp_last_closed_utc": "2025-06-15T11:00:00",
+    "live_state_last_refresh": null
+  },
+  "refresh": null,
+  "probability": {
+    "pmf_kp_grid": [
+      0.0,
+      0.333333,
+      0.666667,
+      1.0,
+      1.333333,
+      1.666667,
+      2.0,
+      2.333333,
+      2.666667,
+      3.0,
+      3.333333,
+      3.666667,
+      4.0,
+      4.333333,
+      4.666667,
+      5.0,
+      5.333333,
+      5.666667,
+      6.0,
+      6.333333,
+      6.666667,
+      7.0,
+      7.333333,
+      7.666667,
+      8.0,
+      8.333333,
+      8.666667,
+      9.0
+    ],
+    "pmf": [
+      0.01793014,
+      0.02092781,
+      0.02679509,
+      0.03493011,
+      0.05114106,
+      0.06997265,
+      0.08531978,
+      0.0933534,
+      0.08724366,
+      0.07097313,
+      0.06234823,
+      0.05112013,
+      0.04229279,
+      0.03670444,
+      0.02936465,
+      0.02320887,
+      0.02047922,
+      0.02003136,
+      0.01848605,
+      0.01798266,
+      0.01679108,
+      0.01574885,
+      0.01514363,
+      0.01502746,
+      0.01456376,
+      0.01451306,
+      0.01410374,
+      0.01350318
+    ],
+    "expected_kp": 3.4324,
+    "tier_point_kp": 2.3333,
+    "optimal_point_kp": 2.3333,
+    "map_kp": 2.3333,
+    "q10_kp": 1.0,
+    "q90_kp": 7.0,
+    "p_kp_ge_5": 0.219583,
+    "p_kp_ge_6": 0.155863,
+    "p_kp_ge_7": 0.102604,
+    "p_kp_ge_8": 0.056684
+  },
+  "alerts": {
+    "storm_threshold_kp": 5.0,
+    "raw_tail_probability": 0.219583,
+    "calibrated_tail_probability": 0.008265,
+    "fit_split": "validation_2023_target_bins",
+    "thresholds": {
+      "0.1": {
+        "threshold": 0.19890766225839968,
+        "alert": false
+      },
+      "0.2": {
+        "threshold": 0.08934028542817418,
+        "alert": false
+      }
+    }
+  },
+  "calibration": {
+    "temperatures": {
+      "lgbm_tier": 3.8304131227942957,
+      "lgbm_weighted": 3.5125043207466,
+      "transformer": 1.6104903319492543
+    },
+    "blend_weights": {
+      "lgbm_tier": 0.4,
+      "lgbm_weighted": 0.25,
+      "transformer": 0.35
+    }
+  }
+}
