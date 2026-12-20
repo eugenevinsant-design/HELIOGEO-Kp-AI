@@ -1,0 +1,300 @@
+{
+  "schema": "tiered_6h_live_v1",
+  "horizon": 6,
+  "tolerances": [
+    1.0,
+    0.7,
+    0.5
+  ],
+  "objective_rule": "validation 2023 only",
+  "candidates": {
+    "tier": {
+      "objective": "tier",
+      "seeds": [
+        42,
+        142,
+        242
+      ],
+      "models": [
+        {
+          "seed": 42,
+          "file": "lgbm_tier_seed42.txt",
+          "best_iteration": 7
+        },
+        {
+          "seed": 142,
+          "file": "lgbm_tier_seed142.txt",
+          "best_iteration": 8
+        },
+        {
+          "seed": 242,
+          "file": "lgbm_tier_seed242.txt",
+          "best_iteration": 7
+        }
+      ],
+      "history": [
+        {
+          "seed": 42,
+          "best_iteration": 7,
+          "best_score": 0.763632135798163
+        },
+        {
+          "seed": 142,
+          "best_iteration": 8,
+          "best_score": 0.7633996046971282
+        },
+        {
+          "seed": 242,
+          "best_iteration": 7,
+          "best_score": 0.7665387745610975
+        }
+      ],
+      "training_seconds": 71.71709203720093,
+      "validation": {
+        "samples": 8601,
+        "tier_accuracy": 0.7653761190559237,
+        "tier_weighted_mae": 0.9254461018679759,
+        "kp_mae": 0.8261442481143223,
+        "kp_rmse": 1.1087386973579436,
+        "kp_bias": -0.232492348281366,
+        "kp_accuracy_0_5": 0.39134984304150683,
+        "kp_accuracy_0_7": 0.6123706545750495,
+        "kp_accuracy_1_0": 0.7664225090105802,
+        "kp_accuracy_1_5": 0.8538542029996512,
+        "by_tier": {
+          "quiet": {
+            "samples": 7858,
+            "tier_accuracy": 0.8289641130058539,
+            "kp_accuracy_0_5": 0.4228811402392466,
+            "kp_mae": 0.6986086365021024,
+            "kp_bias": -0.05247306531446729
+          },
+          "active": {
+            "samples": 660,
+            "tier_accuracy": 0.10454545454545454,
+            "kp_accuracy_0_5": 0.06515151515151515,
+            "kp_mae": 2.0202020370598994,
+            "kp_bias": -1.9767676854374434
+          },
+          "storm": {
+            "samples": 83,
+            "tier_accuracy": 0.0,
+            "kp_accuracy_0_5": 0.0,
+            "kp_mae": 3.405622505279908,
+            "kp_bias": -3.405622505279908
+          }
+        },
+        "high_kp": {
+          "ge4": {
+            "samples": 743,
+            "tier_accuracy": 0.09286675639300135,
+            "kp_accuracy_0_5": 0.05787348586810229,
+            "kp_mae": 2.174966369310587,
+            "kp_bias": -2.136384038125094,
+            "underprediction_rate": 0.9205921938088829,
+            "peak_underbias": 2.1556752037178404
+          },
+          "ge5": {
+            "samples": 239,
+            "tier_accuracy": 0.03765690376569038,
+            "kp_accuracy_0_5": 0.0,
+            "kp_mae": 2.9553696168183947,
+            "kp_bias": -2.9553696168183947,
+            "underprediction_rate": 1.0,
+            "peak_underbias": 2.9553696168183947
+          },
+          "ge6": {
+            "samples": 83,
+            "tier_accuracy": 0.0,
+            "kp_accuracy_0_5": 0.0,
+            "kp_mae": 3.405622505279908,
+            "kp_bias": -3.405622505279908,
+            "underprediction_rate": 1.0,
+            "peak_underbias": 3.405622505279908
+          },
+          "ge7": {
+            "samples": 24,
+            "tier_accuracy": 0.0,
+            "kp_accuracy_0_5": 0.0,
+            "kp_mae": 4.263888908757104,
+            "kp_bias": -4.263888908757104,
+            "underprediction_rate": 1.0,
+            "peak_underbias": 4.263888908757104
+          }
+        },
+        "events": {
+          "ge5": {
+            "positives": 239,
+            "tp": 0,
+            "fp": 0,
+            "fn": 239,
+            "tn": 8362,
+            "recall": 0.0,
+            "precision": null,
+            "false_alarm_ratio": null,
+            "f1": 0.0,
+            "tss": 0.0
+          },
+          "ge7": {
+            "positives": 24,
+            "tp": 0,
+            "fp": 0,
+            "fn": 24,
+            "tn": 8577,
+            "recall": 0.0,
+            "precision": null,
+            "false_alarm_ratio": null,
+            "f1": 0.0,
+            "tss": 0.0
+          }
+        },
+        "crps": 1.3164030931681132,
+        "nll": 3.1058785300271374
+      }
+    },
+    "weighted": {
+      "objective": "weighted",
+      "seeds": [
+        42,
+        142,
+        242
+      ],
+      "models": [
+        {
+          "seed": 42,
+          "file": "lgbm_weighted_seed42.txt",
+          "best_iteration": 55
+        },
+        {
+          "seed": 142,
+          "file": "lgbm_weighted_seed142.txt",
+          "best_iteration": 65
+        },
+        {
+          "seed": 242,
+          "file": "lgbm_weighted_seed242.txt",
+          "best_iteration": 104
+        }
+      ],
+      "history": [
+        {
+          "seed": 42,
+          "best_iteration": 55,
+          "best_score": 0.7693291477735147
+        },
+        {
+          "seed": 142,
+          "best_iteration": 65,
+          "best_score": 0.7696779444250669
+        },
+        {
+          "seed": 242,
+          "best_iteration": 104,
+          "best_score": 0.7688640855714451
+        }
+      ],
+      "training_seconds": 89.8400456905365,
+      "validation": {
+        "samples": 8601,
+        "tier_accuracy": 0.7687478200209278,
+        "tier_weighted_mae": 0.8922827376107899,
+        "kp_mae": 0.8118048300046596,
+        "kp_rmse": 1.0775159865976653,
+        "kp_bias": -0.08925319004395174,
+        "kp_accuracy_0_5": 0.39169863969305896,
+        "kp_accuracy_0_7": 0.6141146378328102,
+        "kp_accuracy_1_0": 0.7723520520869667,
+        "kp_accuracy_1_5": 0.8615277293337984,
+        "by_tier": {
+          "quiet": {
+            "samples": 7858,
+            "tier_accuracy": 0.8171290404683126,
+            "kp_accuracy_0_5": 0.4123186561466022,
+            "kp_mae": 0.7193942472125026,
+            "kp_bias": 0.06630185620924528
+          },
+          "active": {
+            "samples": 660,
+            "tier_accuracy": 0.2863636363636364,
+            "kp_accuracy_0_5": 0.19242424242424241,
+            "kp_mae": 1.6893939601050485,
+            "kp_bias": -1.6277777864475445
+          },
+          "storm": {
+            "samples": 83,
+            "tier_accuracy": 0.024096385542168676,
+            "kp_accuracy_0_5": 0.024096385542168676,
+            "kp_mae": 2.5823293325891457,
+            "kp_bias": -2.5823293325891457
+          }
+        },
+        "high_kp": {
+          "ge4": {
+            "samples": 743,
+            "tier_accuracy": 0.2570659488559892,
+            "kp_accuracy_0_5": 0.17362045760430686,
+            "kp_mae": 1.7891431336126933,
+            "kp_bias": -1.7344100587621512,
+            "underprediction_rate": 0.7981157469717362,
+            "peak_underbias": 1.761776596187422
+          },
+          "ge5": {
+            "samples": 239,
+            "tier_accuracy": 0.08786610878661087,
+            "kp_accuracy_0_5": 0.029288702928870293,
+            "kp_mae": 2.387726664044368,
+            "kp_bias": -2.3849372597751586,
+            "underprediction_rate": 0.9707112970711297,
+            "peak_underbias": 2.3863319619097636
+          },
+          "ge6": {
+            "samples": 83,
+            "tier_accuracy": 0.024096385542168676,
+            "kp_accuracy_0_5": 0.024096385542168676,
+            "kp_mae": 2.5823293325891457,
+            "kp_bias": -2.5823293325891457,
+            "underprediction_rate": 0.9759036144578314,
+            "peak_underbias": 2.5823293325891457
+          },
+          "ge7": {
+            "samples": 24,
+            "tier_accuracy": 0.0,
+            "kp_accuracy_0_5": 0.0,
+            "kp_mae": 3.097222242090437,
+            "kp_bias": -3.097222242090437,
+            "underprediction_rate": 1.0,
+            "peak_underbias": 3.097222242090437
+          }
+        },
+        "events": {
+          "ge5": {
+            "positives": 239,
+            "tp": 15,
+            "fp": 8,
+            "fn": 224,
+            "tn": 8354,
+            "recall": 0.06276150627615062,
+            "precision": 0.6521739130434783,
+            "false_alarm_ratio": 0.34782608695652173,
+            "f1": 0.11450381679389313,
+            "tss": 0.06180479735483994
+          },
+          "ge7": {
+            "positives": 24,
+            "tp": 0,
+            "fp": 0,
+            "fn": 24,
+            "tn": 8577,
+            "recall": 0.0,
+            "precision": null,
+            "false_alarm_ratio": null,
+            "f1": 0.0,
+            "tss": 0.0
+          }
+        },
+        "crps": 0.5628160920213052,
+        "nll": 2.468080049719705
+      }
+    }
+  }
+}

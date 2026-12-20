@@ -1,0 +1,73 @@
+{
+  "model_name": "LIVE — Прогноз на 6 часов",
+  "package": "C:\\Users\\Евгений\\Desktop\\DATA\\6_ЧАСОВ_LIVE",
+  "generated_utc": "2026-12-20T23:00:43+00:00",
+  "live_contract": {
+    "raw_columns": [
+      "speed",
+      "density",
+      "bt",
+      "by_gsm",
+      "bz_gsm",
+      "dst",
+      "kp",
+      "sunspot_number_raw",
+      "solar_flux_f107_raw"
+    ],
+    "kp_truth_source": "GFZ_daily_file",
+    "solar_indices_source": "GFZ_daily_file",
+    "solar_wind_source": "OMNI2_hourly_archive",
+    "dst_source": "OMNI2_hourly_archive"
+  },
+  "config": {
+    "years_train": [
+      1995,
+      2022
+    ],
+    "years_val": [
+      2023
+    ],
+    "years_test": [
+      2024,
+      2025
+    ],
+    "horizon_hours": 6,
+    "observation_lag_hours": 1,
+    "kp_publication_delay_hours": 1,
+    "issue_phase_features": true,
+    "context_length": 72
+  },
+  "splits": {
+    "val": {
+      "rows_hourly": 8601,
+      "storm_rows_hourly": 239,
+      "times_match_saved": true,
+      "max_abs_truth_diff_vs_saved": 3.178914393942023e-07,
+      "max_abs_pmf_diff_vs_saved": 2.1828834351200754e-08,
+      "tier_accuracy": 0.7860713870480177,
+      "tier_weighted_mae": 0.8795544261187791,
+      "kp_mae": 0.7868852459016393,
+      "kp_rmse": 1.0532465868303797,
+      "kp_accuracy_0_5": 0.4018137425880712,
+      "storm_mean_truth": 5.768479776847979,
+      "storm_mean_tier_point": 3.0111576011157606,
+      "csv": "outputs\\predictions_val.csv"
+    },
+    "test": {
+      "rows_hourly": 17446,
+      "storm_rows_hourly": 759,
+      "times_match_saved": true,
+      "max_abs_truth_diff_vs_saved": 3.178914393942023e-07,
+      "max_abs_pmf_diff_vs_saved": 1.520562557810745e-08,
+      "tier_accuracy": 0.787515762925599,
+      "tier_weighted_mae": 0.9032579442415508,
+      "kp_mae": 0.7830066108754634,
+      "kp_rmse": 1.0626885436393632,
+      "kp_accuracy_0_5": 0.4098933853032214,
+      "storm_mean_truth": 5.923583662714098,
+      "storm_mean_tier_point": 3.561703996486605,
+      "csv": "outputs\\predictions_test.csv"
+    }
+  },
+  "elapsed_seconds": 14.82
+}

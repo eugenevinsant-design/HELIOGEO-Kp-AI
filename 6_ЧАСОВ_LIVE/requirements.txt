@@ -1,0 +1,9 @@
+# LIVE — Прогноз на 6 часов: runtime / evaluation / plotting dependencies
+numpy
+pandas
+scipy
+scikit-learn
+lightgbm
+torch
+matplotlib
+plotly

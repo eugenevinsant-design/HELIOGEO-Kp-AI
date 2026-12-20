@@ -1,0 +1,110 @@
+{
+  "model_name": "LIVE — Прогноз на 6 часов",
+  "schema": "tiered_6h_live_v1",
+  "generated_utc": "2026-12-20T23:01:19+00:00",
+  "mode": "live",
+  "issue_time_utc": "2026-12-20T23:00:00Z",
+  "target_bin_utc": "2026-12-21T03:00:00Z",
+  "horizon_hours": 6,
+  "status": "stale",
+  "ok": false,
+  "quality": {
+    "ok": false,
+    "status": "stale",
+    "reasons": [
+      "context_wind_coverage_below_threshold",
+      "critical_features_missing",
+      "kp_stale"
+    ],
+    "mode": "live",
+    "issue_time_utc": "2026-12-20T23:00:00",
+    "context_rows_available": 280248,
+    "required_context_rows": 72,
+    "coverage_72h": 0.3333333333333333,
+    "last_wind_age_hours_including_lag": 1.0,
+    "thresholds": {
+      "min_wind_coverage": 0.5,
+      "max_wind_age_hours": 6.0,
+      "observation_lag_hours": 1,
+      "max_kp_age_hours_since_close": 12.0
+    },
+    "sources": {
+      "speed": {
+        "last_utc": "2026-12-20T22:00:00",
+        "age_hours": 1.0
+      },
+      "density": {
+        "last_utc": "2026-12-20T22:00:00",
+        "age_hours": 1.0
+      },
+      "bt": {
+        "last_utc": "2026-12-20T22:00:00",
+        "age_hours": 1.0
+      },
+      "by_gsm": {
+        "last_utc": "2026-12-20T22:00:00",
+        "age_hours": 1.0
+      },
+      "bz_gsm": {
+        "last_utc": "2026-12-20T22:00:00",
+        "age_hours": 1.0
+      },
+      "dst": {
+        "last_utc": "2026-12-20T22:00:00",
+        "age_hours": 1.0
+      },
+      "kp": {
+        "last_utc": "2026-12-19T23:00:00",
+        "age_hours": 24.0
+      }
+    },
+    "latest_raw": {
+      "time_utc": "2026-12-20T22:00:00",
+      "missing": true,
+      "speed": 341.1172413793103,
+      "density": 2.7579310344827586,
+      "bt": 2.717413793103448,
+      "by_gsm": 1.1548275862068966,
+      "bz_gsm": -1.0237931034482757,
+      "dst": 9.0,
+      "kp": null,
+      "wind_source": "NOAA_RTSW",
+      "mag_source": "NOAA_RTSW",
+      "dst_source": "NOAA_Kyoto"
+    },
+    "details": {
+      "coverage": 0.3333333333333333,
+      "age_hours_including_lag": 1.0,
+      "missing_features": [
+        "kp_available"
+      ],
+      "kp": {
+        "last_bin_start_utc": "2026-12-19T21:00:00",
+        "last_bin_close_utc": "2026-12-20T00:00:00",
+        "last_valid_raw_utc": "2026-12-19T23:00:00",
+        "age_hours_since_close": 23.0
+      },
+      "kp_max_age_hours": 12.0
+    }
+  },
+  "feeds": {
+    "mode": "live_snapshot",
+    "archive_revision_aware": false,
+    "issue_time_utc": "2026-12-20T23:00:00",
+    "frame_last_utc": "2026-12-20T23:00:00",
+    "gfz_source": "C:\\Users\\Евгений\\Desktop\\DATA\\6_ЧАСОВ_LIVE\\state\\live\\gfz_latest.txt",
+    "raw_counts": {
+      "mag": 1435,
+      "wind": 1435,
+      "kp_est": 63,
+      "kyoto_dst": 168
+    },
+    "wind_last_utc": "2026-12-20T22:00:00",
+    "mag_last_utc": "2026-12-20T22:00:00",
+    "dst_last_utc": "2026-12-20T22:00:00",
+    "kp_last_closed_utc": "2026-12-19T23:00:00",
+    "live_state_last_refresh": "2026-12-20T23:01:00+00:00"
+  },
+  "refresh": null,
+  "message": "Fail-closed: live data are missing/stale/insufficient; no probability output emitted. Use --allow-degraded only for diagnostics."
+}

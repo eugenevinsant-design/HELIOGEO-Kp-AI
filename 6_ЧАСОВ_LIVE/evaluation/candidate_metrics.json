@@ -1,0 +1,758 @@
+{
+  "candidate": {
+    "name": "live_omni_gfz_pmf_tail_base",
+    "description": "P(Kp>=5) из PMF LIVE 6h ensemble 1995-2022: live-compatible OMNI2 wind/IMF/Dst + GFZ Kp/SN/F10.7, issue-phase/UTC-hour causal features + LGBM + transformer",
+    "role": "primary_live_pmf_tail",
+    "calibration": {
+      "fit_split": "validation_2023_target_bins",
+      "model": {
+        "rows": 2875,
+        "positives": 80,
+        "kind": "logit",
+        "slope": 4.460985246988416,
+        "intercept": -0.41515469758227447,
+        "mean": 0.0,
+        "std": 1.0
+      }
+    },
+    "val": {
+      "raw": {
+        "n": 2875,
+        "positives": 80,
+        "prevalence": 0.02782608695652174,
+        "mean_score": 0.3075519741267589,
+        "ap": 0.31726772077316123,
+        "auc": 0.8860778175313059,
+        "brier": 0.10173319770762519,
+        "bss": -2.7606818528715995,
+        "climatology_brier": 0.027051795841209824,
+        "ece_10": 0.27972588717023716
+      },
+      "calibrated": {
+        "n": 2875,
+        "positives": 80,
+        "prevalence": 0.02782608695652174,
+        "mean_score": 0.027826792628572395,
+        "ap": 0.31726772077316123,
+        "auc": 0.8860778175313059,
+        "brier": 0.022917478819420453,
+        "bss": 0.15282966964770917,
+        "climatology_brier": 0.027051795841209824,
+        "ece_10": 0.002056129712574735
+      }
+    },
+    "test": {
+      "raw": {
+        "n": 5824,
+        "positives": 253,
+        "prevalence": 0.043440934065934064,
+        "mean_score": 0.3182995412358423,
+        "ap": 0.44719440389382054,
+        "auc": 0.9002719475431422,
+        "brier": 0.1096329938457584,
+        "bss": -1.6383373576052924,
+        "climatology_brier": 0.041553819313413225,
+        "ece_10": 0.2764754459622979
+      },
+      "calibrated": {
+        "n": 5824,
+        "positives": 253,
+        "prevalence": 0.043440934065934064,
+        "mean_score": 0.04169133781113207,
+        "ap": 0.44719440389382054,
+        "auc": 0.9002719475431422,
+        "brier": 0.03117570078680573,
+        "bss": 0.24975125507314144,
+        "climatology_brier": 0.041553819313413225,
+        "ece_10": 0.00678541058350804
+      }
+    },
+    "alerts": {
+      "0.1": {
+        "target_fp_day": 0.1,
+        "threshold_fixed_from_validation": 0.22354858234234343,
+        "validation_selection": {
+          "threshold": 0.22354858234234343,
+          "target_fp_day": 0.1,
+          "feasible": true,
+          "days": 363,
+          "selection": {
+            "recall": 0.2625,
+            "precision": 0.4117647058823529,
+            "fp_per_day": 0.08264462809917356,
+            "tp": 21,
+            "fp": 30,
+            "score": 0.2239632146513792
+          }
+        },
+        "val": {
+          "positives_bins": 80,
+          "negative_bins": 2795,
+          "alerts": 51,
+          "tp": 21,
+          "fp": 30,
+          "fn": 59,
+          "tn": 2765,
+          "precision": 0.4117647058823529,
+          "recall": 0.2625,
+          "f1": 0.32061068702290074,
+          "f2": 0.2830188679245283,
+          "fpr": 0.01073345259391771,
+          "tss": 0.2517665474060823,
+          "days": 363,
+          "false_alarms_per_day": 0.08264462809917356,
+          "mode": "target_bin",
+          "threshold": 0.22354858234234343,
+          "episodes": 41,
+          "episodes_detected": 9,
+          "episode_recall": 0.21951219512195122,
+          "median_lead_hours_to_peak": 6.0,
+          "lead_hours_to_peak": [
+            9.0,
+            6.0,
+            15.0,
+            9.0,
+            6.0,
+            6.0,
+            6.0
+          ]
+        },
+        "test": {
+          "positives_bins": 253,
+          "negative_bins": 5571,
+          "alerts": 242,
+          "tp": 112,
+          "fp": 130,
+          "fn": 141,
+          "tn": 5441,
+          "precision": 0.4628099173553719,
+          "recall": 0.4426877470355731,
+          "f1": 0.45252525252525255,
+          "f2": 0.44657097288676245,
+          "fpr": 0.023335128343205887,
+          "tss": 0.41935261869236723,
+          "days": 731,
+          "false_alarms_per_day": 0.17783857729138167,
+          "mode": "target_bin",
+          "threshold": 0.22354858234234343,
+          "episodes": 103,
+          "episodes_detected": 37,
+          "episode_recall": 0.3592233009708738,
+          "median_lead_hours_to_peak": 6.0,
+          "lead_hours_to_peak": [
+            6.0,
+            6.0,
+            18.0,
+            12.0,
+            6.0,
+            9.0,
+            15.0,
+            6.0,
+            18.0,
+            6.0,
+            12.0,
+            9.0,
+            6.0,
+            9.0,
+            6.0,
+            6.0,
+            6.0,
+            6.0,
+            12.0,
+            9.0,
+            6.0,
+            6.0,
+            6.0,
+            6.0
+          ]
+        }
+      },
+      "0.2": {
+        "target_fp_day": 0.2,
+        "threshold_fixed_from_validation": 0.15346448904836382,
+        "validation_selection": {
+          "threshold": 0.15346448904836382,
+          "target_fp_day": 0.2,
+          "feasible": true,
+          "days": 363,
+          "selection": {
+            "recall": 0.35,
+            "precision": 0.3888888888888889,
+            "fp_per_day": 0.12121212121212122,
+            "tp": 28,
+            "fp": 44,
+            "score": 0.1542546162018858
+          }
+        },
+        "val": {
+          "positives_bins": 80,
+          "negative_bins": 2795,
+          "alerts": 72,
+          "tp": 28,
+          "fp": 44,
+          "fn": 52,
+          "tn": 2751,
+          "precision": 0.3888888888888889,
+          "recall": 0.35,
+          "f1": 0.3684210526315789,
+          "f2": 0.3571428571428571,
+          "fpr": 0.015742397137745976,
+          "tss": 0.334257602862254,
+          "days": 363,
+          "false_alarms_per_day": 0.12121212121212122,
+          "mode": "target_bin",
+          "threshold": 0.15346448904836382,
+          "episodes": 41,
+          "episodes_detected": 14,
+          "episode_recall": 0.34146341463414637,
+          "median_lead_hours_to_peak": 6.0,
+          "lead_hours_to_peak": [
+            9.0,
+            6.0,
+            15.0,
+            6.0,
+            6.0,
+            9.0,
+            6.0,
+            6.0,
+            6.0,
+            6.0
+          ]
+        },
+        "test": {
+          "positives_bins": 253,
+          "negative_bins": 5571,
+          "alerts": 322,
+          "tp": 136,
+          "fp": 186,
+          "fn": 117,
+          "tn": 5385,
+          "precision": 0.422360248447205,
+          "recall": 0.5375494071146245,
+          "f1": 0.47304347826086957,
+          "f2": 0.5097451274362819,
+          "fpr": 0.03338718362950996,
+          "tss": 0.5041622234851145,
+          "days": 731,
+          "false_alarms_per_day": 0.25444596443228457,
+          "mode": "target_bin",
+          "threshold": 0.15346448904836382,
+          "episodes": 103,
+          "episodes_detected": 46,
+          "episode_recall": 0.44660194174757284,
+          "median_lead_hours_to_peak": 6.0,
+          "lead_hours_to_peak": [
+            6.0,
+            6.0,
+            6.0,
+            6.0,
+            6.0,
+            18.0,
+            15.0,
+            6.0,
+            9.0,
+            15.0,
+            6.0,
+            18.0,
+            6.0,
+            9.0,
+            12.0,
+            6.0,
+            6.0,
+            9.0,
+            6.0,
+            9.0,
+            6.0,
+            6.0,
+            6.0,
+            6.0,
+            6.0,
+            15.0,
+            9.0,
+            6.0,
+            6.0,
+            6.0,
+            6.0,
+            6.0,
+            6.0,
+            6.0,
+            6.0,
+            9.0
+          ]
+        }
+      }
+    },
+    "bootstrap": {}
+  },
+  "severity": {
+    "model": "live_omni_gfz_pmf_tail_base",
+    "thresholds": {
+      "5": {
+        "label": "G1+ (Kp >= 5)",
+        "val_positives_bins": 80,
+        "test_positives_bins": 253,
+        "insufficient_validation_sample": false,
+        "calibration": {
+          "rows": 2875,
+          "positives": 80,
+          "kind": "logit",
+          "slope": 4.460985246988416,
+          "intercept": -0.41515469758227447,
+          "mean": 0.0,
+          "std": 1.0
+        },
+        "val_raw": {
+          "n": 2875,
+          "positives": 80,
+          "prevalence": 0.02782608695652174,
+          "mean_score": 0.3075519741267589,
+          "ap": 0.31726772077316123,
+          "auc": 0.8860778175313059,
+          "brier": 0.10173319770762519,
+          "bss": -2.7606818528715995,
+          "climatology_brier": 0.027051795841209824,
+          "ece_10": 0.27972588717023716
+        },
+        "val_calibrated": {
+          "n": 2875,
+          "positives": 80,
+          "prevalence": 0.02782608695652174,
+          "mean_score": 0.027826792628572395,
+          "ap": 0.31726772077316123,
+          "auc": 0.8860778175313059,
+          "brier": 0.022917478819420453,
+          "bss": 0.15282966964770917,
+          "climatology_brier": 0.027051795841209824,
+          "ece_10": 0.002056129712574735
+        },
+        "test_raw": {
+          "n": 5824,
+          "positives": 253,
+          "prevalence": 0.043440934065934064,
+          "mean_score": 0.3182995412358423,
+          "ap": 0.44719440389382054,
+          "auc": 0.9002719475431422,
+          "brier": 0.1096329938457584,
+          "bss": -1.6383373576052924,
+          "climatology_brier": 0.041553819313413225,
+          "ece_10": 0.2764754459622979
+        },
+        "test_calibrated": {
+          "n": 5824,
+          "positives": 253,
+          "prevalence": 0.043440934065934064,
+          "mean_score": 0.04169133781113207,
+          "ap": 0.44719440389382054,
+          "auc": 0.9002719475431422,
+          "brier": 0.03117570078680573,
+          "bss": 0.24975125507314144,
+          "climatology_brier": 0.041553819313413225,
+          "ece_10": 0.00678541058350804
+        }
+      },
+      "6": {
+        "label": "G2+ (Kp >= 6)",
+        "val_positives_bins": 28,
+        "test_positives_bins": 99,
+        "insufficient_validation_sample": false,
+        "calibration": {
+          "rows": 2875,
+          "positives": 28,
+          "kind": "logit",
+          "slope": 4.861896005193371,
+          "intercept": 0.99936060740373,
+          "mean": 0.0,
+          "std": 1.0
+        },
+        "val_raw": {
+          "n": 2875,
+          "positives": 28,
+          "prevalence": 0.009739130434782608,
+          "mean_score": 0.22318140507249193,
+          "ap": 0.3015012237773225,
+          "auc": 0.9180089317075618,
+          "brier": 0.05398332578869579,
+          "bss": -4.597445020098706,
+          "climatology_brier": 0.009644279773156903,
+          "ece_10": 0.21383616744214756
+        },
+        "val_calibrated": {
+          "n": 2875,
+          "positives": 28,
+          "prevalence": 0.009739130434782608,
+          "mean_score": 0.009729817790709071,
+          "ap": 0.3015012237773225,
+          "auc": 0.9180089317075618,
+          "brier": 0.008227801110960255,
+          "bss": 0.1468724151013494,
+          "climatology_brier": 0.009644279773156903,
+          "ece_10": 0.0033414363457737713
+        },
+        "test_raw": {
+          "n": 5824,
+          "positives": 99,
+          "prevalence": 0.016998626373626372,
+          "mean_score": 0.22821844751346945,
+          "ap": 0.3716511803378819,
+          "auc": 0.891711878611442,
+          "brier": 0.05891002566242342,
+          "bss": -2.5255043828734935,
+          "climatology_brier": 0.016709673075036225,
+          "ece_10": 0.2132679594009694
+        },
+        "test_calibrated": {
+          "n": 5824,
+          "positives": 99,
+          "prevalence": 0.016998626373626372,
+          "mean_score": 0.014343940483532148,
+          "ap": 0.3716511803378819,
+          "auc": 0.891711878611442,
+          "brier": 0.013254839597194883,
+          "bss": 0.20675649740884305,
+          "climatology_brier": 0.016709673075036225,
+          "ece_10": 0.002837469361425888
+        }
+      },
+      "7": {
+        "label": "G3+ (Kp >= 7)",
+        "val_positives_bins": 8,
+        "test_positives_bins": 45,
+        "insufficient_validation_sample": true,
+        "calibration": {
+          "rows": 2875,
+          "positives": 8,
+          "kind": "logit",
+          "slope": 3.122402632534038,
+          "intercept": -0.47295922831439685,
+          "mean": 0.0,
+          "std": 1.0
+        },
+        "val_raw": {
+          "n": 2875,
+          "positives": 8,
+          "prevalence": 0.002782608695652174,
+          "mean_score": 0.148390296007751,
+          "ap": 0.18686201463298407,
+          "auc": 0.9436257411928846,
+          "brier": 0.023764881826793663,
+          "bss": -7.56433560122041,
+          "climatology_brier": 0.0027748657844990556,
+          "ece_10": 0.14560768731209883
+        },
+        "val_calibrated": {
+          "n": 2875,
+          "positives": 8,
+          "prevalence": 0.002782608695652174,
+          "mean_score": 0.0027894965627202973,
+          "ap": 0.18686201463298407,
+          "auc": 0.9436257411928846,
+          "brier": 0.002720780408032817,
+          "bss": 0.019491168462406394,
+          "climatology_brier": 0.0027748657844990556,
+          "ece_10": 6.887867068123155e-06
+        },
+        "test_raw": {
+          "n": 5824,
+          "positives": 45,
+          "prevalence": 0.007726648351648352,
+          "mean_score": 0.14980450066809306,
+          "ap": 0.42484441252582483,
+          "auc": 0.854884543654227,
+          "brier": 0.027008561833326554,
+          "bss": -2.5227269639850003,
+          "climatology_brier": 0.007666947256898322,
+          "ece_10": 0.14338753862939657
+        },
+        "test_calibrated": {
+          "n": 5824,
+          "positives": 45,
+          "prevalence": 0.007726648351648352,
+          "mean_score": 0.0030476687873552326,
+          "ap": 0.42484441252582483,
+          "auc": 0.854884543654227,
+          "brier": 0.007446578461562061,
+          "bss": 0.028742703967082228,
+          "climatology_brier": 0.007666947256898322,
+          "ece_10": 0.004678979564293119
+        }
+      },
+      "8": {
+        "label": "G4+ (Kp >= 8)",
+        "val_positives_bins": 3,
+        "test_positives_bins": 16,
+        "insufficient_validation_sample": true,
+        "calibration": {
+          "rows": 2875,
+          "positives": 3,
+          "kind": "identity_clip",
+          "reason": "too_few_events"
+        },
+        "val_raw": {
+          "n": 2875,
+          "positives": 3,
+          "prevalence": 0.0010434782608695651,
+          "mean_score": 0.082027966747402,
+          "ap": 0.07280429439917216,
+          "auc": 0.7981662024141133,
+          "brier": 0.0075822173514554034,
+          "bss": -6.273881765973024,
+          "climatology_brier": 0.0010423894139886577,
+          "ece_10": 0.08098448848653243
+        },
+        "val_calibrated": {
+          "n": 2875,
+          "positives": 3,
+          "prevalence": 0.0010434782608695651,
+          "mean_score": 0.082027966747402,
+          "ap": 0.07280429439917216,
+          "auc": 0.7981662024141133,
+          "brier": 0.0075822173514554034,
+          "bss": -6.273881765973024,
+          "climatology_brier": 0.0010423894139886577,
+          "ece_10": 0.08098448848653243
+        },
+        "test_raw": {
+          "n": 5824,
+          "positives": 16,
+          "prevalence": 0.0027472527472527475,
+          "mean_score": 0.08211556185587589,
+          "ap": 0.2290428788934512,
+          "auc": 0.8150934056473829,
+          "brier": 0.008911352094685156,
+          "bss": -2.252668063739406,
+          "climatology_brier": 0.0027397053495954596,
+          "ece_10": 0.07936830910862314
+        },
+        "test_calibrated": {
+          "n": 5824,
+          "positives": 16,
+          "prevalence": 0.0027472527472527475,
+          "mean_score": 0.08211556185587589,
+          "ap": 0.2290428788934512,
+          "auc": 0.8150934056473829,
+          "brier": 0.008911352094685156,
+          "bss": -2.252668063739406,
+          "climatology_brier": 0.0027397053495954596,
+          "ece_10": 0.07936830910862314
+        }
+      }
+    },
+    "note": "Severity tails are evaluated at target-bin level with validation-only Platt calibration for each threshold. G4+ has very few validation events and is reported only as a low-confidence tail diagnostic."
+  },
+  "bootstrap_cap_0.1": {
+    "val": {
+      "point": {
+        "positives_bins": 80,
+        "negative_bins": 2795,
+        "alerts": 51,
+        "tp": 21,
+        "fp": 30,
+        "fn": 59,
+        "tn": 2765,
+        "precision": 0.4117647058823529,
+        "recall": 0.2625,
+        "f1": 0.32061068702290074,
+        "f2": 0.2830188679245283,
+        "fpr": 0.01073345259391771,
+        "tss": 0.2517665474060823,
+        "days": 363,
+        "false_alarms_per_day": 0.08264462809917356,
+        "mode": "target_bin",
+        "threshold": 0.22354858234234343,
+        "episodes": 41,
+        "episodes_detected": 9,
+        "episode_recall": 0.21951219512195122,
+        "median_lead_hours_to_peak": 6.0,
+        "lead_hours_to_peak": [
+          9.0,
+          6.0,
+          15.0,
+          9.0,
+          6.0,
+          6.0,
+          6.0
+        ]
+      },
+      "bootstrap": {
+        "available": true,
+        "method": "cluster bootstrap over contiguous storm episodes and contiguous non-storm blocks",
+        "n_boot": 500,
+        "seed": 42,
+        "positive_episodes": 41,
+        "negative_blocks": 50,
+        "metrics": {
+          "ap": {
+            "point": null,
+            "ci_low": 0.1628680534442212,
+            "ci_high": 0.49104363459074646,
+            "n_valid_boot": 500
+          },
+          "auc": {
+            "point": null,
+            "ci_low": 0.8306128907920597,
+            "ci_high": 0.9282646836762528,
+            "n_valid_boot": 500
+          },
+          "brier": {
+            "point": null,
+            "ci_low": 0.016672775479526173,
+            "ci_high": 0.03398539096782983,
+            "n_valid_boot": 500
+          },
+          "bss": {
+            "point": null,
+            "ci_low": 0.025116478856774586,
+            "ci_high": 0.26553285614205574,
+            "n_valid_boot": 500
+          },
+          "alert_precision": {
+            "point": null,
+            "ci_low": 0.1958546462063086,
+            "ci_high": 0.6086956521739131,
+            "n_valid_boot": 500
+          },
+          "alert_recall": {
+            "point": null,
+            "ci_low": 0.11457159624413146,
+            "ci_high": 0.41503400340033997,
+            "n_valid_boot": 500
+          },
+          "false_alarms_per_day": {
+            "point": 0.08264462809917356,
+            "ci_low": 0.04203599782009927,
+            "ci_high": 0.11101343088244756,
+            "n_valid_boot": 500
+          },
+          "episode_recall": {
+            "point": 0.21951219512195122,
+            "ci_low": 0.0975609756097561,
+            "ci_high": 0.36585365853658536,
+            "n_valid_boot": 500
+          },
+          "median_lead_hours": {
+            "point": null,
+            "ci_low": 6.0,
+            "ci_high": 10.5,
+            "n_valid_boot": 500
+          }
+        }
+      }
+    },
+    "test": {
+      "point": {
+        "positives_bins": 253,
+        "negative_bins": 5571,
+        "alerts": 242,
+        "tp": 112,
+        "fp": 130,
+        "fn": 141,
+        "tn": 5441,
+        "precision": 0.4628099173553719,
+        "recall": 0.4426877470355731,
+        "f1": 0.45252525252525255,
+        "f2": 0.44657097288676245,
+        "fpr": 0.023335128343205887,
+        "tss": 0.41935261869236723,
+        "days": 731,
+        "false_alarms_per_day": 0.17783857729138167,
+        "mode": "target_bin",
+        "threshold": 0.22354858234234343,
+        "episodes": 103,
+        "episodes_detected": 37,
+        "episode_recall": 0.3592233009708738,
+        "median_lead_hours_to_peak": 6.0,
+        "lead_hours_to_peak": [
+          6.0,
+          6.0,
+          18.0,
+          12.0,
+          6.0,
+          9.0,
+          15.0,
+          6.0,
+          18.0,
+          6.0,
+          12.0,
+          9.0,
+          6.0,
+          9.0,
+          6.0,
+          6.0,
+          6.0,
+          6.0,
+          12.0,
+          9.0,
+          6.0,
+          6.0,
+          6.0,
+          6.0
+        ]
+      },
+      "bootstrap": {
+        "available": true,
+        "method": "cluster bootstrap over contiguous storm episodes and contiguous non-storm blocks",
+        "n_boot": 500,
+        "seed": 42,
+        "positive_episodes": 103,
+        "negative_blocks": 115,
+        "metrics": {
+          "ap": {
+            "point": null,
+            "ci_low": 0.3224160243827022,
+            "ci_high": 0.5523781267154485,
+            "n_valid_boot": 500
+          },
+          "auc": {
+            "point": null,
+            "ci_low": 0.8641566894441692,
+            "ci_high": 0.9288258229078861,
+            "n_valid_boot": 500
+          },
+          "brier": {
+            "point": null,
+            "ci_low": 0.024284461526577986,
+            "ci_high": 0.04249231570012662,
+            "n_valid_boot": 500
+          },
+          "bss": {
+            "point": null,
+            "ci_low": 0.15794455953893718,
+            "ci_high": 0.32127768417438346,
+            "n_valid_boot": 500
+          },
+          "alert_precision": {
+            "point": null,
+            "ci_low": 0.34516456582633054,
+            "ci_high": 0.5689955357142856,
+            "n_valid_boot": 500
+          },
+          "alert_recall": {
+            "point": null,
+            "ci_low": 0.3422383918913505,
+            "ci_high": 0.5291634301693335,
+            "n_valid_boot": 500
+          },
+          "false_alarms_per_day": {
+            "point": 0.17783857729138167,
+            "ci_low": 0.10380042269797184,
+            "ci_high": 0.1976825277412074,
+            "n_valid_boot": 500
+          },
+          "episode_recall": {
+            "point": 0.3592233009708738,
+            "ci_low": 0.27184466019417475,
+            "ci_high": 0.4563106796116505,
+            "n_valid_boot": 500
+          },
+          "median_lead_hours": {
+            "point": null,
+            "ci_low": 6.0,
+            "ci_high": 9.0,
+            "n_valid_boot": 500
+          }
+        }
+      }
+    }
+  },
+  "decision_note": "Candidate was fixed on validation 2023 before test metrics were computed; test 2024-2025 is retrospective and not used for any further selection."
+}
