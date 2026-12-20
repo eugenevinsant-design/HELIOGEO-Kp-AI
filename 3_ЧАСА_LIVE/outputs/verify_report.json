@@ -1,11 +1,11 @@
 {
   "model_name": "LIVE — Прогноз на 3 часа",
   "package": "C:\\Users\\Евгений\\Desktop\\DATA\\3_ЧАСА_LIVE",
-  "generated_utc": "2026-12-20T02:34:27+00:00",
+  "generated_utc": "2026-12-20T02:40:24+00:00",
   "checks": {
     "sha256": {
       "ok": true,
-      "files_checked": 122,
+      "files_checked": 124,
       "failures": []
     },
     "required_files": {
@@ -111,5 +111,5 @@
   },
   "ok": true,
   "failures": [],
-  "elapsed_seconds": 35.42
+  "elapsed_seconds": 35.57
 }

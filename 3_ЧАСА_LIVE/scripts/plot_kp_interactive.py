@@ -25,7 +25,7 @@ MODEL_LABEL = 'LIVE — Прогноз на 3 часа'
 
 import evaluate_final as ef  # noqa: E402
 from plot_kp_predictions import load_split  # noqa: E402
-from swxlib.tiered_3h import KP_GRID  # noqa: E402
+from swxlib.tiered_3h import KP_GRID, tier_point  # noqa: E402
 
 DEFAULT_GAMMA = 5.0  # display default matching the published LIVE dashboard (slider gamma=5)
 # Display-only peak/lead scenario (originally diagnosed at validation-2023 gamma=4).
@@ -50,11 +50,12 @@ def _iso(times) -> list[str]:
     return [pd.Timestamp(t).strftime('%Y-%m-%d %H:%M') for t in times]
 
 
-def _prepare(bins: pd.DataFrame) -> dict:
+def _prepare(bins: pd.DataFrame, time_col: str = 'target_bin') -> dict:
     truth = bins['truth'].to_numpy(dtype=float)
     pmf = np.vstack(bins['pmf'].to_numpy())
     return {
-        'time': _iso(bins['target_bin']),
+        'time': _iso(bins[time_col]),
+        'target': _iso(bins['target_bin']),
         'issue': _iso(bins['issue_time']),
         'cutoff': _iso(bins['observation_cutoff']),
         'truth': np.round(truth, 3).tolist(),
@@ -66,6 +67,39 @@ def _prepare(bins: pd.DataFrame) -> dict:
         'storm': (truth >= 5.0).astype(int).tolist(),
         'pmf': np.round(pmf, 4).tolist(),
     }
+
+
+def load_hourly(path: Path, split: str) -> pd.DataFrame:
+    """All hourly issue rows for the time-series display (1h step).
+
+    Each hourly issue row points to a 3-hour target bin; display x is
+    issue_time + 3h, which lies inside that target bin (hourly grid).
+    Truth is the 3-hour Kp index of the target bin, repeated on its three
+    hourly display points.
+    """
+    with np.load(path, allow_pickle=False) as z:
+        issue = pd.DatetimeIndex(z[f'{split}_issue_time'].astype('datetime64[ns]'))
+        truth = z[f'{split}_truth'].astype(float)
+        pmf = z[f'{split}_probability'].astype(float)
+    pmf = pmf / np.maximum(pmf.sum(axis=1, keepdims=True), 1e-12)
+    target_bin = ef.target_bins(issue)
+    cdf = np.cumsum(pmf, axis=1)
+    idx10 = (cdf < 0.10).sum(axis=1).clip(0, len(KP_GRID) - 1)
+    idx90 = (cdf < 0.90).sum(axis=1).clip(0, len(KP_GRID) - 1)
+    frame = pd.DataFrame({
+        'time': issue + pd.Timedelta(hours=3),
+        'issue_time': issue,
+        'target_bin': target_bin,
+        'observation_cutoff': issue - pd.Timedelta(hours=1),
+        'truth': truth,
+        'tail': ef.tail_probability(pmf, ef.STORM_THRESHOLD),
+        'pmf': list(pmf),
+        'expected_kp': pmf @ KP_GRID,
+        'q10_kp': KP_GRID[idx10],
+        'q90_kp': KP_GRID[idx90],
+        'tier_point': tier_point(pmf),
+    })
+    return frame.sort_values('time').reset_index(drop=True)
 
 
 def main() -> None:
@@ -87,6 +121,8 @@ def main() -> None:
 
     val = load_split(bundle, 'val', row_rule=row_rule)
     test = load_split(bundle, 'test', row_rule=row_rule)
+    val_hourly = load_hourly(bundle, 'val')
+    test_hourly = load_hourly(bundle, 'test')
 
     val_bins = ef.build_target_bins(
         val['target_bin'].to_numpy(dtype='datetime64[ns]'),
@@ -101,18 +137,24 @@ def main() -> None:
         val['tail'].to_numpy(dtype=float), calibrator)
     test['calibrated'] = ef.apply_calibrator(
         test['tail'].to_numpy(dtype=float), calibrator)
+    val_hourly['calibrated'] = ef.apply_calibrator(
+        val_hourly['tail'].to_numpy(dtype=float), calibrator)
+    test_hourly['calibrated'] = ef.apply_calibrator(
+        test_hourly['tail'].to_numpy(dtype=float), calibrator)
     val_cal_bins = val_bins.assign(score=ef.apply_calibrator(
         val_bins['score'].to_numpy(dtype=float), calibrator))
     sel = ef.select_threshold_fp_day(val_cal_bins, 0.1)
     threshold = float(sel['threshold'])
 
     datasets = {
-        'val_2023': ('Validation 2023', _prepare(val)),
+        'val_2023': ('Validation 2023', _prepare(val_hourly, time_col='time')),
         'test_2024': ('Test 2024', _prepare(
-            test[test['target_bin'].dt.year == 2024].reset_index(drop=True))),
+            test_hourly[test_hourly['target_bin'].dt.year == 2024],
+            time_col='time')),
         'test_2025': ('Test 2025', _prepare(
-            test[test['target_bin'].dt.year == 2025].reset_index(drop=True))),
-        'test_full': ('Test 2024–2025', _prepare(test)),
+            test_hourly[test_hourly['target_bin'].dt.year == 2025],
+            time_col='time')),
+        'test_full': ('Test 2024–2025', _prepare(test_hourly, time_col='time')),
     }
 
     scatter_data = {}
@@ -139,6 +181,7 @@ def main() -> None:
         'bundle_label': bundle_label,
         'bundle_path': str(bundle.relative_to(PACKAGE_ROOT)) if bundle.is_relative_to(PACKAGE_ROOT) else str(bundle),
         'row_rule': row_rule,
+        'display_step_hours': 1,
     }, ensure_ascii=False))
     out = outdir / 'kp_interactive.html'
     out.write_text(html, encoding='utf-8')
@@ -193,20 +236,23 @@ TMPL = r"""<!DOCTYPE html>
 <div class="wrap">
   <h1>Kp: наблюдаемые уровни и прогноз <span id="model-label">LIVE — Прогноз на 3 часа</span></h1>
   <div class="sub">
-    Каждая точка — 3-часовой target-бин, показан <b>последний доступный issue-выпуск</b>
-    (обычно issue = T−1 ч; причинные наблюдения заканчиваются на issue−1 ч = T−2 ч, поэтому
-    солнечный ветер внутри самого target-бина ещё не виден). Верхняя панель: наблюдаемый Kp
+    Каждая точка — <b>часовой issue-выпуск (шаг 1 ч)</b> для 3-часового target-бина:
+    показаны все три часовых выпуска на бин (X = issue+3ч, час внутри target-бина).
+    Обычно issue = T−1 ч; причинные наблюдения заканчиваются на issue−1 ч = T−2 ч.
+    Наблюдаемый Kp — 3-часовой индекс, поэтому он повторён на трёх часовых точках
+    своего бина. Верхняя панель: наблюдаемый Kp
     (чёрный), <b>пиковый сценарий</b> (толстая синяя: резкий PMF +1.5σ и, по умолчанию,
     сдвиг на 1 бин/3ч влево), <b>исходный причинный резкий прогноз</b> (синий пунктир,
-    PMF^γ при γ=7), плавный E[Kp] при γ=1 (голубой пунктир), tier-point (оранжевый),
-    80% интервал PMF 10–90% (светло-синяя полоса), красные ромбы — наблюдения Kp ≥ 5.
-    <b>Пиковый сценарий — только визуализация для наглядности</b> (не причинный прогноз,
-    не используется в алертах и формальных метриках); снимите галочки ниже, чтобы увидеть
-    исходный прогноз без усиления/сдвига. Нижняя панель: калиброванная на validation
-    P(Kp ≥ 5) и порог алерта (кап 0.1 FP/day). Ползунок «Резкость PMF γ» меняет только
-    отображение; вероятности, алерты и формальные метрики не меняются. Формальная оценка
-    по TASK_SPEC агрегирует target-бин по максимуму score трёх hourly-строк и приведена
-    отдельно в JSON-отчётах; здесь показан последний выпуск для наглядности.
+    PMF^γ при γ=5 по умолчанию), плавный E[Kp] при γ=1 (голубой пунктир), tier-point
+    (оранжевый), 80% интервал PMF 10–90% (светло-синяя полоса), красные ромбы —
+    наблюдения Kp ≥ 5. <b>Пиковый сценарий — только визуализация для наглядности</b>
+    (не причинный прогноз, не используется в алертах и формальных метриках); снимите
+    галочки ниже, чтобы увидеть исходный прогноз без усиления/сдвига. Нижняя панель:
+    калиброванная на validation P(Kp ≥ 5) и порог алерта (кап 0.1 FP/day). Ползунок
+    «Резкость PMF γ» меняет только отображение; вероятности, алерты и формальные
+    метрики не меняются. Формальная оценка по TASK_SPEC агрегирует target-бин по
+    максимуму score трёх hourly-строк и приведена отдельно в JSON-отчётах; на графике
+    для наглядности показаны все часовые выпуски.
   </div>
   <div class="tabs" id="tabs">
     <button class="tab active" data-key="val_2023">Validation 2023</button>
@@ -432,7 +478,7 @@ function timeseriesTraces(d) {
   const stormX = stormIdx.map(i => d.time[i]);
   const stormY = stormIdx.map(i => d.truth[i]);
   const dateFmt = '%{x|%Y-%m-%d %H:%M}';
-  const meta = d.time.map((_, i) => 'issue: ' + d.issue[i] + ' · данные до: ' + d.cutoff[i]);
+  const meta = d.time.map((_, i) => 'issue: ' + d.issue[i] + ' · target: ' + (d.target ? d.target[i] : '') + ' · данные до: ' + d.cutoff[i]);
   return [
     {x: d.time, y: d.q10, type: 'scatter', mode: 'lines', name: 'PMF 10–90%', showlegend: false,
      line: {color: '#8bb8e8', width: 0}, xaxis: 'x', yaxis: 'y', hoverinfo: 'skip'},
@@ -590,6 +636,7 @@ function showTab(key) {
       updateZoomButtons();
     });
     document.getElementById('hint').textContent =
+      'Шаг по времени — 1 час: показаны все часовые issue-выпуски для каждого 3-часового target-бина; наблюдаемый Kp — 3-часовой индекс. ' +
       'Кнопки «+ Время / − Время» меняют длину окна, «Назад / Вперёд» двигают окно; ' +
       'колёсико, выделение мышью, нижний ползунок и кнопки 1 сут–6 мес меняют только ось времени. ' +
       'Ползунок «Резкость PMF γ» меняет только отображение. Галочки «Пиковый сценарий» (+1.5σ) и «Сдвиг −3ч» — display-only для наглядности; снимите их, чтобы увидеть исходный причинный прогноз.';
