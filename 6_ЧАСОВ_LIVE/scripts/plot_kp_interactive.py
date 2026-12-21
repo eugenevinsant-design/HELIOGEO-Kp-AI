@@ -8,9 +8,14 @@ hover, range-selector buttons and a bottom range slider.
 
 Every time-series point is one 3-hour target bin placed at X = target_bin
 start (UTC).  The selected hourly issue row and causal cutoff are shown in
-hover; no display-only peak boost or left time shift is applied.  Curves and
-metrics come directly from the saved model PMF (E[Kp], tier point, 10-90%
-band, calibrated P(Kp>=5)).
+hover; no time shift or peak scenario is applied.  E[Kp] (gamma=1),
+tier-point, the 10-90% PMF band and calibrated P(Kp>=5) come directly from
+the saved model PMF.  The optional "Резкость PMF γ" control is explicitly
+display-only: it applies PMF^gamma to the plotted E[Kp] curve and reported
+display MAE only, never to the model, probabilities, alerts or thresholds.
+The lower panel also marks the formal max-score alert rule (maximum
+calibrated P(Kp>=5) over hourly issues of a target bin) alongside the
+latest-issue probability.
 """
 from __future__ import annotations
 
@@ -52,9 +57,29 @@ def _prepare(bins: pd.DataFrame) -> dict:
         'q90': np.round(bins['q90_kp'].to_numpy(dtype=float), 3).tolist(),
         'tier': np.round(bins['tier_point'].to_numpy(dtype=float), 3).tolist(),
         'prob': np.round(bins['calibrated'].to_numpy(dtype=float), 4).tolist(),
+        'alert_prob': np.round(bins['alert_prob'].to_numpy(dtype=float), 4).tolist(),
+        'alert_flag': bins['alert_flag'].astype(int).tolist(),
+        'alert_issue': bins['alert_issue'].fillna('').tolist(),
         'storm': (truth >= 5.0).astype(int).tolist(),
         'pmf': np.round(pmf, 4).tolist(),
     }
+
+
+def _attach_max_score_alerts(bins: pd.DataFrame, bundle: Path, split: str,
+                             calibrator: dict, threshold: float) -> pd.DataFrame:
+    """Attach formal max-score alert probability/marker to a latest-issue view."""
+    max_bins = load_split(bundle, split, row_rule='max_score')
+    max_p = ef.apply_calibrator(
+        max_bins['tail'].to_numpy(dtype=float), calibrator)
+    prob_by_bin = pd.Series(max_p, index=max_bins['target_bin'])
+    issue_by_bin = pd.Series(
+        max_bins['issue_time'].dt.strftime('%Y-%m-%d %H:%M').to_numpy(),
+        index=max_bins['target_bin'])
+    out = bins.copy()
+    out['alert_prob'] = out['target_bin'].map(prob_by_bin).astype(float)
+    out['alert_issue'] = out['target_bin'].map(issue_by_bin)
+    out['alert_flag'] = (out['alert_prob'] >= float(threshold)).astype(int)
+    return out
 
 
 def main() -> None:
@@ -95,6 +120,8 @@ def main() -> None:
         val['tail'].to_numpy(dtype=float), calibrator)
     test['calibrated'] = ef.apply_calibrator(
         test['tail'].to_numpy(dtype=float), calibrator)
+    val = _attach_max_score_alerts(val, bundle, 'val', calibrator, threshold)
+    test = _attach_max_score_alerts(test, bundle, 'test', calibrator, threshold)
 
     datasets = {
         'val_2023': ('Validation 2023', _prepare(val)),
@@ -160,6 +187,11 @@ TMPL = r"""<!DOCTYPE html>
   .controls button:disabled { opacity: .45; cursor: default; }
   .range-label { color: #52606d; font-size: 12px; margin-left: 4px; white-space: nowrap; }
   .controls .tip { color: #7b8794; font-size: 12px; margin-left: auto; }
+  .sharp-control { display: inline-flex; align-items: center; gap: 6px; font-size: 12px;
+                   color: #334e68; background: #f5f8fc; border: 1px solid #d9e2ec;
+                   border-radius: 6px; padding: 4px 9px; white-space: nowrap; }
+  .sharp-control input[type=range] { width: 110px; accent-color: #1d70b8; cursor: pointer; }
+  .sharp-control b { color: #1d70b8; min-width: 32px; display: inline-block; }
   .sharp-metrics { color: #52606d; font-size: 12px; white-space: nowrap; }
   #plot { width: 100%; height: 760px; min-height: 360px; resize: vertical; }
   #scatter { width: 100%; height: 620px; min-height: 360px; resize: vertical; }
@@ -181,11 +213,13 @@ TMPL = r"""<!DOCTYPE html>
     заканчиваются на issue−1 ч = T−5 ч); точное время issue и cutoff видны в hover.
     Верхняя панель: наблюдаемый Kp (чёрный), <b>E[Kp] из модели</b> (синий),
     tier-point Kp (оранжевый), 80% интервал PMF 10–90% (полоса), красные точки —
-    наблюдения Kp ≥ 5. Нижняя панель: калиброванная на validation 2023
-    P(Kp ≥ 5) и порог алерта (кап 0.1 FP/day). Никаких display-only
-    усилений пиков или временных сдвигов не применяется. Формальная оценка
-    по TASK_SPEC агрегирует target-бин по максимуму score часовых выпусков
-    и приведена отдельно в JSON-отчётах.
+    Наблюдения Kp ≥ 5. Нижняя панель: калиброванная на validation 2023
+    P(Kp ≥ 5) на latest issue (синяя), максимум по всем hourly-выпускам
+    target-бина и срабатывания алерта по формальному правилу (оранжевый
+    пунктир / красные треугольники, порог val). Ползунок «Резкость PMF γ» —
+    display-only обострение формы PMF для просмотра (γ=1 — исходный PMF);
+    он не меняет модель, вероятности и алерты. Временных сдвигов нет.
+    Формальная оценка приведена в JSON-отчётах.
   </div>
   <div class="tabs" id="tabs">
     <button class="tab active" data-key="val_2023">Validation 2023</button>
@@ -202,6 +236,11 @@ TMPL = r"""<!DOCTYPE html>
       <button id="pan-right" title="Сдвинуть окно вперёд по времени">Вперёд →</button>
       <button id="reset-range" title="Показать весь период">Весь период</button>
       <button id="expand-plot" title="Развернуть график на весь экран (или потянуть за нижний правый угол)">⛶ Развернуть</button>
+      <label class="sharp-control" title="Display-only: PMF^γ обостряет форму распределения (γ=1 — исходный PMF; больше γ концентрирует массу около моды). Не меняет модель, вероятности и алерты.">
+        Резкость PMF γ
+        <input type="range" id="sharpness" min="1" max="12" step="0.5" value="1">
+        <b id="sharp-label">1.0</b>
+      </label>
       <span class="sharp-metrics" id="sharp-metrics"></span>
       <span class="range-label" id="range-label"></span>
       <span class="tip">Колёсико / ползунок = зум по времени; Y-оси зафиксированы</span>
@@ -226,6 +265,7 @@ document.addEventListener('DOMContentLoaded', () => {
 const CONFIG = {scrollZoom: true, responsive: true, displaylogo: false,
   modeBarButtonsToRemove: ['sendDataToCloud', 'lasso2d', 'select2d']};
 let currentKey = 'val_2023';
+let currentGamma = 1.0;
 let fullRangeMs = null;
 const MIN_WINDOW_MS = 12 * 3600 * 1000;
 
@@ -297,11 +337,29 @@ function panTime(fraction) {
   const shift = (r[1] - r[0]) * fraction;
   setTimeRange(r[0] + shift, r[1] + shift);
 }
-function metrics(d) {
-  let mae = 0, n = d.truth.length, mt = 0, ms = 0;
+function sharpenedExpected(d, gamma) {
+  if (!d.pmf || Math.abs(gamma - 1.0) < 1e-9) return d.expected.slice();
+  const grid = PAYLOAD.grid;
+  const out = new Array(d.pmf.length);
+  for (let i = 0; i < d.pmf.length; i++) {
+    const row = d.pmf[i];
+    let m = 0;
+    for (let j = 0; j < row.length; j++) m += row[j];
+    if (!(m > 0)) { out[i] = d.expected[i]; continue; }
+    let num = 0, den = 0;
+    for (let j = 0; j < row.length; j++) {
+      const w = Math.pow(Math.max(row[j] / m, 1e-12), gamma);
+      num += w * grid[j]; den += w;
+    }
+    out[i] = den > 0 ? num / den : d.expected[i];
+  }
+  return out;
+}
+function metricsFor(d, values) {
+  let mae = 0, n = 0, mt = 0, ms = 0;
   const valid = [];
   for (let i = 0; i < d.truth.length; i++) {
-    const v = d.expected[i];
+    const v = values[i];
     if (v === null || v === undefined || !isFinite(v)) continue;
     valid.push(i); mae += Math.abs(v - d.truth[i]);
     mt += d.truth[i]; ms += v;
@@ -310,22 +368,38 @@ function metrics(d) {
   mae /= valid.length; mt /= valid.length; ms /= valid.length;
   let cov = 0, vt = 0, vs = 0;
   for (const i of valid) {
-    const a = d.truth[i] - mt, b = d.expected[i] - ms;
+    const a = d.truth[i] - mt, b = values[i] - ms;
     cov += a * b; vt += a * a; vs += b * b;
   }
   return {mae: mae, corr: (vt > 0 && vs > 0) ? cov / Math.sqrt(vt * vs) : 0};
 }
-function updateMetrics(d) {
+function updateMetrics(d, gamma) {
   const el = document.getElementById('sharp-metrics');
   if (!el) return;
-  const m = metrics(d);
-  el.textContent = 'E[Kp]: MAE=' + m.mae.toFixed(2) + ' · r=' + m.corr.toFixed(3);
+  const shown = sharpenedExpected(d, gamma);
+  const m = metricsFor(d, shown);
+  const prefix = Math.abs(gamma - 1.0) < 1e-9 ? 'E[Kp]' :
+    'Отображение PMF^' + gamma.toFixed(1) + ' (display-only)';
+  let text = prefix + ': MAE=' + m.mae.toFixed(2) + ' · r=' + m.corr.toFixed(3);
+  if (Math.abs(gamma - 1.0) >= 1e-9) {
+    const raw = metricsFor(d, d.expected);
+    text += ' · исходный E[Kp]: MAE=' + raw.mae.toFixed(2) + ' · r=' + raw.corr.toFixed(3);
+  }
+  el.textContent = text;
 }
-function timeseriesTraces(d) {
+function timeseriesTraces(d, gamma) {
+  const expected = sharpenedExpected(d, gamma);
   const stormIdx = [];
   for (let i = 0; i < d.storm.length; i++) if (d.storm[i]) stormIdx.push(i);
   const stormX = stormIdx.map(i => d.time[i]);
   const stormY = stormIdx.map(i => d.truth[i]);
+  const alertIdx = [];
+  for (let i = 0; i < d.alert_flag.length; i++) if (d.alert_flag[i]) alertIdx.push(i);
+  const alertX = alertIdx.map(i => d.time[i]);
+  const alertY = alertIdx.map(i => d.alert_prob[i]);
+  const alertMeta = alertIdx.map(i =>
+    'target: ' + d.target[i] + ' · лучший hourly issue: ' + d.alert_issue[i] +
+    ' · факт Kp: ' + d.truth[i].toFixed(2));
   const dateFmt = '%{x|%Y-%m-%d %H:%M}';
   const meta = d.time.map((_, i) => 'issue: ' + d.issue[i] + ' · target: ' + (d.target ? d.target[i] : '') + ' · данные до: ' + d.cutoff[i]);
   return [
@@ -337,7 +411,7 @@ function timeseriesTraces(d) {
     {x: d.time, y: d.truth, type: 'scatter', mode: 'lines', name: 'Наблюдаемый Kp',
      line: {color: '#222222', width: 1.2}, xaxis: 'x', yaxis: 'y', customdata: meta,
      hovertemplate: '<b>' + dateFmt + '</b><br>Наблюдаемый Kp: %{y:.2f}<br>%{customdata}<extra></extra>'},
-    {x: d.time, y: d.expected, type: 'scatter', mode: 'lines', name: 'Модель: E[Kp] из PMF',
+    {x: d.time, y: expected, type: 'scatter', mode: 'lines', name: 'Модель: E[Kp] из PMF',
      line: {color: '#1d70b8', width: 1.7}, xaxis: 'x', yaxis: 'y', customdata: meta,
      hovertemplate: '<b>' + dateFmt + '</b><br>E[Kp]: %{y:.2f}<br>%{customdata}<extra></extra>'},
     {x: d.time, y: d.tier, type: 'scatter', mode: 'lines', name: 'Tier-point Kp',
@@ -346,9 +420,17 @@ function timeseriesTraces(d) {
     {x: stormX, y: stormY, type: 'scatter', mode: 'markers', name: 'Наблюдаемый Kp >= 5',
      marker: {color: '#d62828', size: 6, symbol: 'diamond'}, xaxis: 'x', yaxis: 'y',
      hovertemplate: '<b>' + dateFmt + '</b><br>Наблюдаемый Kp: %{y:.2f} (буря)<extra></extra>'},
-    {x: d.time, y: d.prob, type: 'scatter', mode: 'lines', name: 'Калиброванная P(Kp>=5)',
+    {x: d.time, y: d.prob, type: 'scatter', mode: 'lines', name: 'P(Kp>=5), latest issue',
      line: {color: '#1d70b8', width: 1.5}, xaxis: 'x2', yaxis: 'y2',
-     hovertemplate: 'P(Kp>=5): %{y:.3f}<extra></extra>'},
+     hovertemplate: 'P(Kp>=5), latest issue: %{y:.3f}<extra></extra>'},
+    {x: d.time, y: d.alert_prob, type: 'scatter', mode: 'lines',
+     name: 'Макс. P(Kp>=5) по hourly выпускам (алерт-правило)',
+     line: {color: '#e07a1f', width: 1.0, dash: 'dot'}, xaxis: 'x2', yaxis: 'y2',
+     hovertemplate: 'Макс. P(Kp>=5): %{y:.3f}<extra></extra>'},
+    {x: alertX, y: alertY, type: 'scatter', mode: 'markers', name: 'Алерт (max-score >= порога)',
+     marker: {color: '#d62828', size: 7, symbol: 'triangle-up'}, xaxis: 'x2', yaxis: 'y2',
+     customdata: alertMeta,
+     hovertemplate: '<b>' + dateFmt + '</b><br>Алерт P(Kp>=5)=%{y:.3f}<br>%{customdata}<extra></extra>'},
   ];
 }
 function timeseriesLayout(title) {
@@ -356,10 +438,11 @@ function timeseriesLayout(title) {
     title: {text: title, font: {size: 17}},
     hovermode: 'x unified',
     dragmode: 'zoom',
-    margin: {l: 62, r: 25, t: 52, b: 105},
+    margin: {l: 62, r: 25, t: 78, b: 105},
     plot_bgcolor: '#ffffff',
     paper_bgcolor: '#ffffff',
-    legend: {orientation: 'h', x: 0.0, y: 1.05, xanchor: 'left', bgcolor: 'rgba(255,255,255,.85)'},
+    legend: {orientation: 'h', x: 0.0, y: 1.06, xanchor: 'left',
+             bgcolor: 'rgba(255,255,255,.85)', font: {size: 9.5}},
     grid: {rows: 2, columns: 1, pattern: 'independent', roworder: 'top to bottom'},
     xaxis: {domain: [0, 1], anchor: 'y', matches: 'x2', showticklabels: false,
             showgrid: true, gridcolor: '#e6ecf2', fixedrange: false,
@@ -444,7 +527,7 @@ function showTab(key) {
     const d = PAYLOAD.datasets[key];
     currentKey = key;
     const title = d[0] + ': наблюдаемый Kp и прогноз ' + (PAYLOAD.bundle_label || 'ensemble') +
-      ' (X = target-бин, без display-only сдвигов)';
+      ' (X = target-бин; PMF γ=' + currentGamma.toFixed(1) + ' для отображения, без сдвигов)';
     fullRangeMs = [parseMs(d[1].time[0]), parseMs(d[1].time[d[1].time.length - 1])];
     const layout = timeseriesLayout(title);
     const xr = [fullRangeMs[0], fullRangeMs[1]];
@@ -452,7 +535,7 @@ function showTab(key) {
     layout.xaxis.autorange = false;
     layout.xaxis2.range = xr;
     layout.xaxis2.autorange = false;
-    Plotly.react('plot', timeseriesTraces(d[1]), layout, CONFIG).then(() => {
+    Plotly.react('plot', timeseriesTraces(d[1], currentGamma), layout, CONFIG).then(() => {
       const gd = document.getElementById('plot');
       if (gd._zoomRelayoutBound !== true) {
         gd._zoomRelayoutBound = true;
@@ -462,19 +545,24 @@ function showTab(key) {
           updateZoomButtons();
         });
       }
-      updateMetrics(d[1]);
+      updateMetrics(d[1], currentGamma);
       updateRangeLabel(fullRangeMs);
       updateZoomButtons();
     });
     document.getElementById('hint').textContent =
       'Одна точка = один 3-часовой target-бин (X — начало бина UTC). В hover указаны issue и causal cutoff. ' +
+      'Синяя линия внизу — P(Kp>=5) на latest issue; оранжевый пунктир и красные треугольники — формальное алерт-правило ' +
+      '(максимум P(Kp>=5) по всем hourly-выпускам target-бина, порог val). ' +
+      'Ползунок «Резкость PMF γ» — display-only обострение формы PMF для визуализации (γ=1 — исходный PMF); ' +
+      'он не меняет модель, вероятности и алерты. ' +
       'Кнопки «+ Время / − Время» меняют длину окна, «Назад / Вперёд» двигают окно; ' +
       'колёсико, выделение мышью, нижний ползунок и кнопки 1 сут–6 мес меняют только ось времени.';
     setTimeout(() => Plotly.Plots.resize('plot'), 40);
   } else {
     Plotly.react('scatter', scatterTraces(), scatterLayout(), CONFIG);
     document.getElementById('hint').textContent =
-      'Каждая точка — target-бин; показан E[Kp] из модели. Красный пунктир — уровень Kp = 5.';
+      'Каждая точка — target-бин; показан E[Kp] из модели (γ=1, без обострения отображения). ' +
+      'Красный пунктир — уровень Kp = 5.';
     setTimeout(() => Plotly.Plots.resize('scatter'), 40);
   }
 }
@@ -488,6 +576,29 @@ document.getElementById('pan-left').addEventListener('click', () => panTime(-0.3
 document.getElementById('pan-right').addEventListener('click', () => panTime(0.3));
 document.getElementById('reset-range').addEventListener('click', () => {
   if (fullRangeMs) setTimeRange(fullRangeMs[0], fullRangeMs[1]);
+});
+function recomputeAndRefresh() {
+  if (currentKey === 'scatter') return;
+  const d = PAYLOAD.datasets[currentKey];
+  if (!d) return;
+  const data = d[1];
+  const shown = sharpenedExpected(data, currentGamma);
+  const title = d[0] + ': наблюдаемый Kp и прогноз ' + (PAYLOAD.bundle_label || 'ensemble') +
+    ' (X = target-бин; PMF γ=' + currentGamma.toFixed(1) + ' для отображения, без сдвигов)';
+  Plotly.relayout('plot', {'title.text': title});
+  Plotly.restyle('plot', {y: [shown]}, [3]);
+  updateMetrics(data, currentGamma);
+}
+document.getElementById('sharpness').addEventListener('input', e => {
+  currentGamma = parseFloat(e.target.value);
+  const label = document.getElementById('sharp-label');
+  if (label) label.textContent = currentGamma.toFixed(1);
+  if (currentKey === 'scatter') {
+    const hint = document.getElementById('hint');
+    if (hint) hint.textContent = 'Резкость PMF влияет только на вкладки временного ряда; scatter всегда показывает исходный E[Kp] (γ=1).';
+    return;
+  }
+  recomputeAndRefresh();
 });
 function toggleExpand(panelId, plotId, button) {
   const panel = document.getElementById(panelId);

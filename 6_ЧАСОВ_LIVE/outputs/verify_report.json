@@ -1,7 +1,7 @@
 {
   "model_name": "LIVE — Прогноз на 6 часов",
   "package": "C:\\Users\\Евгений\\Desktop\\DATA\\6_ЧАСОВ_LIVE",
-  "generated_utc": "2026-12-21T09:50:01+00:00",
+  "generated_utc": "2026-12-21T10:13:37+00:00",
   "checks": {
     "sha256": {
       "ok": true,
@@ -118,5 +118,5 @@
   },
   "ok": true,
   "failures": [],
-  "elapsed_seconds": 39.17
+  "elapsed_seconds": 39.06
 }
