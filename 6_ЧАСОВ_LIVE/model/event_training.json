@@ -1,0 +1,245 @@
+{
+  "schema": "tiered_6h_live_v2",
+  "horizon": 6,
+  "thresholds": [
+    5.0,
+    6.0,
+    7.0,
+    8.0
+  ],
+  "selection_rule": "validation 2023 only (early stopping per threshold)",
+  "models": {
+    "5": {
+      "threshold": 5.0,
+      "pos_weight": 6.0,
+      "models": [
+        {
+          "seed": 42,
+          "file": "event_ge5_seed42.txt",
+          "best_iteration": 347
+        },
+        {
+          "seed": 142,
+          "file": "event_ge5_seed142.txt",
+          "best_iteration": 169
+        },
+        {
+          "seed": 242,
+          "file": "event_ge5_seed242.txt",
+          "best_iteration": 406
+        }
+      ],
+      "seeds": [
+        42,
+        142,
+        242
+      ],
+      "history": [
+        {
+          "seed": 42,
+          "best_iteration": 347,
+          "best_auc": 0.8953644650686159,
+          "rows_positive_train": 6369,
+          "rows_positive_val": 239
+        },
+        {
+          "seed": 142,
+          "best_iteration": 169,
+          "best_auc": 0.8987499737305343,
+          "rows_positive_train": 6369,
+          "rows_positive_val": 239
+        },
+        {
+          "seed": 242,
+          "best_iteration": 406,
+          "best_auc": 0.8990637062062988,
+          "rows_positive_train": 6369,
+          "rows_positive_val": 239
+        }
+      ],
+      "training_seconds": 40.02906847000122,
+      "validation": {
+        "rows": 8601,
+        "positives": 239,
+        "mean_probability": 0.07181364962511032,
+        "brier": 0.030464602376941527,
+        "row_ap": 0.28682398359935773,
+        "row_auc": 0.9000309229138793
+      }
+    },
+    "6": {
+      "threshold": 6.0,
+      "pos_weight": 10.0,
+      "models": [
+        {
+          "seed": 42,
+          "file": "event_ge6_seed42.txt",
+          "best_iteration": 22
+        },
+        {
+          "seed": 142,
+          "file": "event_ge6_seed142.txt",
+          "best_iteration": 17
+        },
+        {
+          "seed": 242,
+          "file": "event_ge6_seed242.txt",
+          "best_iteration": 50
+        }
+      ],
+      "seeds": [
+        42,
+        142,
+        242
+      ],
+      "history": [
+        {
+          "seed": 42,
+          "best_iteration": 22,
+          "best_auc": 0.9286189133146816,
+          "rows_positive_train": 1938,
+          "rows_positive_val": 83
+        },
+        {
+          "seed": 142,
+          "best_iteration": 17,
+          "best_auc": 0.9207673615334784,
+          "rows_positive_train": 1938,
+          "rows_positive_val": 83
+        },
+        {
+          "seed": 242,
+          "best_iteration": 50,
+          "best_auc": 0.924166966056289,
+          "rows_positive_train": 1938,
+          "rows_positive_val": 83
+        }
+      ],
+      "training_seconds": 9.367980003356934,
+      "validation": {
+        "rows": 8601,
+        "positives": 83,
+        "mean_probability": 0.061156084710965786,
+        "brier": 0.011585076317104424,
+        "row_ap": 0.24795553702359205,
+        "row_auc": 0.9258296392897252
+      }
+    },
+    "7": {
+      "threshold": 7.0,
+      "pos_weight": 15.0,
+      "models": [
+        {
+          "seed": 42,
+          "file": "event_ge7_seed42.txt",
+          "best_iteration": 1
+        },
+        {
+          "seed": 142,
+          "file": "event_ge7_seed142.txt",
+          "best_iteration": 2
+        },
+        {
+          "seed": 242,
+          "file": "event_ge7_seed242.txt",
+          "best_iteration": 3
+        }
+      ],
+      "seeds": [
+        42,
+        142,
+        242
+      ],
+      "history": [
+        {
+          "seed": 42,
+          "best_iteration": 1,
+          "best_auc": 0.9673181182231549,
+          "rows_positive_train": 612,
+          "rows_positive_val": 24
+        },
+        {
+          "seed": 142,
+          "best_iteration": 2,
+          "best_auc": 0.9442574132369516,
+          "rows_positive_train": 612,
+          "rows_positive_val": 24
+        },
+        {
+          "seed": 242,
+          "best_iteration": 3,
+          "best_auc": 0.973388131048152,
+          "rows_positive_train": 612,
+          "rows_positive_val": 24
+        }
+      ],
+      "training_seconds": 5.938964128494263,
+      "validation": {
+        "rows": 8601,
+        "positives": 24,
+        "mean_probability": 0.035445861518978015,
+        "brier": 0.0036996482085124346,
+        "row_ap": 0.19031834238489073,
+        "row_auc": 0.9654575220551087
+      }
+    },
+    "8": {
+      "threshold": 8.0,
+      "pos_weight": 20.0,
+      "models": [
+        {
+          "seed": 42,
+          "file": "event_ge8_seed42.txt",
+          "best_iteration": 11
+        },
+        {
+          "seed": 142,
+          "file": "event_ge8_seed142.txt",
+          "best_iteration": 6
+        },
+        {
+          "seed": 242,
+          "file": "event_ge8_seed242.txt",
+          "best_iteration": 2
+        }
+      ],
+      "seeds": [
+        42,
+        142,
+        242
+      ],
+      "history": [
+        {
+          "seed": 42,
+          "best_iteration": 11,
+          "best_auc": 0.8784916201117319,
+          "rows_positive_train": 165,
+          "rows_positive_val": 9
+        },
+        {
+          "seed": 142,
+          "best_iteration": 6,
+          "best_auc": 0.9083837678460583,
+          "rows_positive_train": 165,
+          "rows_positive_val": 9
+        },
+        {
+          "seed": 242,
+          "best_iteration": 2,
+          "best_auc": 0.9550744878957169,
+          "rows_positive_train": 165,
+          "rows_positive_val": 9
+        }
+      ],
+      "training_seconds": 5.120112180709839,
+      "validation": {
+        "rows": 8601,
+        "positives": 9,
+        "mean_probability": 0.012078515917055156,
+        "brier": 0.0011351848794168913,
+        "row_ap": 0.11250324176220089,
+        "row_auc": 0.9038187978481274
+      }
+    }
+  }
+}

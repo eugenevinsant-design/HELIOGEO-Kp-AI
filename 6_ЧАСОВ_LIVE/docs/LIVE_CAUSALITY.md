@@ -1,7 +1,7 @@
 # LIVE-контракт причинности и оперативной работы
 
 Документ фиксирует, какие данные и в каком времени доступны модели
-`6_ЧАСОВ_LIVE` (`tiered_6h_live_v1`) в обучении и в реальном времени.
+`6_ЧАСОВ_LIVE` (`tiered_6h_live_v2`) в обучении и в реальном времени.
 
 ## 1. Формулировка
 
@@ -20,9 +20,10 @@ target_bin(t) = floor((issue_time + 6h) / 3h) * 3h   (UTC)
 |---|---|---|---|
 | `speed`, `density`, `bt`, `by_gsm`, `bz_gsm` | OMNI2 hourly 1995–2025 | NOAA SWPC RTSW 1-мин (active primary), часовое среднее при ≥30 валидных минутах | сдвиг `observation_lag_hours=1` |
 | `dst` | OMNI2 hourly 1995–2025 | NOAA SWPC Kyoto Dst hourly (7 дней) | сдвиг `observation_lag_hours=1` |
-| `kp` (truth/feature) | GFZ daily `Kp_ap_Ap_SN_F107_since_1932.txt` | GFZ latest snapshot (`state/live/gfz_latest.txt` или упакованный) | завершённые 3-ч бины + `kp_publication_delay_hours=1` |
+| `kp` (truth/feature) | GFZ daily `Kp_ap_Ap_SN_F107_since_1932.txt` | GFZ latest snapshot (`state/live/gfz_latest.txt` или упакованный); временный fallback — NOAA planetary K-index | завершённые 3-ч бины + `kp_publication_delay_hours=1`; fallback только по закрытым бинам и только там, где GFZ пуст |
 | `sunspot_number_raw`, `solar_flux_f107_raw` | GFZ daily | GFZ daily | `resample('1D').first().shift(2)` → день D−2 |
-| `kp_est` | не используется | NOAA planetary K-index 7 дней | только диагностика/JSON |
+| `kp_est` | не используется | NOAA planetary K-index 7 дней | закрытый fallback для `kp` (при отсутствии GFZ) и диагностика в JSON |
+| `propagated-solar-wind` | не используется | NOAA SWPC geospace 7-day propagated solar wind | backfill RTSW по `time_tag` (L1), значения совпадают с RTSW 1-min |
 | NOAA 10cm flux | не используется | SWPC summary 10cm-flux | только диагностика/JSON |
 
 OMNI2 используется в обучении только для солнечного ветра/IMF/Dst;
@@ -51,7 +52,31 @@ OMNI2 используется в обучении только для солн�
 - Issue-phase one-hot `issue_phase_1h/2h/3h` кодирует фазу часа выпуска
   внутри 3-часового цикла: для горизонта 6 ч временные расстояния до
   целевого бина равны 4/5/6 ч, но сами признаки остаются чисто календарными
-  (зависят только от `issue_time`, не от будущих наблюдений).
+  (зависит только от `issue_time`, не от будущих наблюдений).
+- В v2 расширенные rolling/EWM/аномалии/тренды/Kp-счётчики строятся только
+  по прошлому уже сдвинутого base-фрейма (`observation_lag_hours=1`), поэтому
+  признак на `t` зависит только от сырых наблюдений по `t − 1 ч`.
+
+### 2.1. Propagated-solar-wind backfill и Kp fallback
+
+`propagated-solar-wind` — 7-дневная таблица с L1-меткой наблюдения
+`time_tag` и вспомогательной баллистической оценкой `propagated_time_tag`
+(~+41–67 мин). На 1427 пересекающихся минутных строках значения `speed`,
+`density`, `bt`, `bz`, `by` побитово совпали с накопленным raw RTSW
+(`max abs diff = 0.0`). Backfill индексируется по `time_tag`, чтобы лечь в
+ту же временную базу, что и RTSW-накопления; `propagated_time_tag` не
+используется для индексации, иначе две временные базы смешались бы с
+дублированием/сдвигом. OMNI2 в обучении приведён к времени у носа Земли, а
+live RTSW/propagated — к L1; этот ~45-минутный сдвиг зафиксирован как
+ограничение контракта, но не нарушает причинность: cutoff остаётся строго
+`index < issue_time`.
+
+NOAA planetary K-index (`kp_est`) может временно заполнить `kp` только для
+уже закрытых к `issue_time` бинов (`bin_start + 3h <= issue_time`) и только
+там, где авторитетный GFZ-снимок пуст. Источник каждой строки фиксируется в
+`kp_source`: `GFZ_daily`, `NOAA_SWPC_preliminary_Kp` или `missing`;
+свежесть последнего закрытого бина ограничена
+`max_kp_age_hours_since_close=12.0`.
 
 ## 3. Проверка причинности
 
@@ -91,26 +116,28 @@ OMNI2 используется в обучении только для солн�
 диагностики: PMF помечается `stale`, его нельзя использовать как
 оперативный прогноз.
 
-### Важное ограничение текущего снимка
+### Состояние live-снимка (2026-12-21T09:49Z)
 
-Публичный endpoint NOAA RTSW отдаёт только примерно последние 24 часа
-минутных данных. Коллектор `scripts/live_refresh.py` накапливает их в
-`state/live/accum/`, объединяя снимки по UTC-времени без синтетического
-заполнения. Для прохождения порога покрытия 0.5×72 ч требуется не менее
-36 часов непрерывного накопления (и не более 6 ч разрыва у последнего
-наблюдения). После первого запуска `live_refresh.py` (2026-12-20T23:01Z) в
-`state/` пакета `6_ЧАСОВ_LIVE` накоплено ~24 часа RTSW (покрытие 72-часового
-окна 0.333), поэтому оперативный запуск `live_predict.py` на
-2026-12-20T23:00Z корректно завершается `stale` с причинами
-`context_wind_coverage_below_threshold`, `critical_features_missing`
-(`kp_available` из-за свежести GFZ) и `kp_stale` (последний закрытый
-Kp-бин старше 12 ч). После 12+ часов регулярного запуска коллектора
-(например, cron раз в час) live-режим начнёт выдавать прогнозы; до этого
-использовать его как оперативный источник нельзя.
+NOAA RTSW endpoint отдаёт только ~24 часа минутных данных, поэтому коллектор
+`scripts/live_refresh.py` дополняет `state/live/accum/` 7-дневным
+`propagated-solar-wind` backfill'ом (по `time_tag`, без синтетики) и
+накапливает RTSW между запусками. После refresh 2026-12-21T09:49:05Z в
+`state/live/accum/` накоплено 10068/10069 минутных строк mag/wind (first
+`2026-12-14T09:28:00Z`), покрытие 72-часового окна `coverage_72h=1.0`,
+issue `2026-12-21T09:00:00Z`. Последний закрытый Kp-бин
+(`06:00–09:00 UTC`) заполнен NOAA preliminary
+(`last_source=NOAA_SWPC_preliminary_Kp`, `age_hours_since_close=0.0`),
+GFZ-снимок содержит закрытые бины по `2026-12-20T21:00:00Z`.
+`issue_quality` на `2026-12-21T09:00:00Z` возвращает `status=ok`,
+`reasons=[]`; `outputs/live_prediction.json` — `status=ok`. Исторический replay
+(`--mode replay --as-of ...`) использует только упакованный архив + GFZ и
+предназначен для проверки паритета и демонстрации инференса, а не для
+операционного прогноза.
 
-Исторический replay (`--mode replay --as-of ...`) использует только
-упакованный архив + GFZ и предназначен для проверки паритета и демонстрации
-инференса, а не для операционного прогноза.
+При недоступности/устаревании любого критического feed (RTSW, propagated,
+Kyoto Dst, GFZ) или при покрытии/свежести ниже порогов `live_predict.py`
+обязан вернуть `status="stale"` без вероятности; кэшированное состояние не
+удаляется, синтетическое заполнение запрещено.
 
 ## 5. Изменяемое состояние и замороженные пакеты
 

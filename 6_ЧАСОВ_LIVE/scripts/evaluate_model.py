@@ -50,11 +50,13 @@ def compute_candidate_metrics(bundle_path: Path,
     val_score = ef.tail_probability(val_pmf, ef.STORM_THRESHOLD)
     test_score = ef.tail_probability(test_pmf, ef.STORM_THRESHOLD)
     candidate = ef._evaluate_candidate(
-        name='live_omni_gfz_pmf_tail_base',
-        description=('P(Kp>=5) из PMF LIVE 6h ensemble 1995-2022: live-compatible '
-                     'OMNI2 wind/IMF/Dst + GFZ Kp/SN/F10.7, issue-phase/UTC-hour '
-                     'causal features + LGBM + transformer'),
-        role='primary_live_pmf_tail',
+        name='live_omni_gfz_pmf_tail_v2',
+        description=('P(Kp>=5) из PMF LIVE 6h v2 ensemble 1995-2022: live-compatible '
+                     'OMNI2 wind/IMF/Dst + GFZ Kp/SN/F10.7, расширенные причинные '
+                     'rolling/anomaly/trend/Kp-event признаки + LGBM (tier/weighted) + '
+                     'transformer + бинарные storm-специалисты P(Kp>=5/6/7/8) с '
+                     'validation-only logit-стеком и tail-reconstruction PMF'),
+        role='primary_live_pmf_tail_v2',
         val_times=val_times,
         val_truth=val_truth,
         val_score=val_score,

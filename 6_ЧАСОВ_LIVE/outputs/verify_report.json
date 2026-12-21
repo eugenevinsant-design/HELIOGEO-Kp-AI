@@ -1,17 +1,24 @@
 {
   "model_name": "LIVE — Прогноз на 6 часов",
   "package": "C:\\Users\\Евгений\\Desktop\\DATA\\6_ЧАСОВ_LIVE",
-  "generated_utc": "2026-12-20T23:02:02+00:00",
+  "generated_utc": "2026-12-21T09:50:01+00:00",
   "checks": {
     "sha256": {
       "ok": true,
-      "files_checked": 123,
+      "files_checked": 140,
       "failures": []
     },
     "required_files": {
       "ok": true,
-      "checked": 26,
+      "checked": 29,
       "missing": []
+    },
+    "v2_artifacts": {
+      "ok": true,
+      "schema": "tiered_6h_live_v2",
+      "tail_reconstruction_present": true,
+      "event_boosters_listed": 12,
+      "missing_event_boosters": []
     },
     "live_contract": {
       "raw_columns": [
@@ -38,14 +45,14 @@
           "storm_rows_hourly": 239,
           "times_match_saved": true,
           "max_abs_truth_diff_vs_saved": 3.178914393942023e-07,
-          "max_abs_pmf_diff_vs_saved": 2.1828834351200754e-08,
-          "tier_accuracy": 0.7860713870480177,
-          "tier_weighted_mae": 0.8795544261187791,
-          "kp_mae": 0.7868852459016393,
-          "kp_rmse": 1.0532465868303797,
-          "kp_accuracy_0_5": 0.4018137425880712,
+          "max_abs_pmf_diff_vs_saved": 9.424147778824832e-08,
+          "tier_accuracy": 0.7836298104871526,
+          "tier_weighted_mae": 0.8883684621389539,
+          "kp_mae": 0.7969228384296401,
+          "kp_rmse": 1.0636635145028908,
+          "kp_accuracy_0_5": 0.39402395070340657,
           "storm_mean_truth": 5.768479776847979,
-          "storm_mean_tier_point": 3.0111576011157606,
+          "storm_mean_tier_point": 3.0446304044630406,
           "ok": true
         },
         "test": {
@@ -53,14 +60,14 @@
           "storm_rows_hourly": 759,
           "times_match_saved": true,
           "max_abs_truth_diff_vs_saved": 3.178914393942023e-07,
-          "max_abs_pmf_diff_vs_saved": 1.520562557810745e-08,
-          "tier_accuracy": 0.787515762925599,
-          "tier_weighted_mae": 0.9032579442415508,
-          "kp_mae": 0.7830066108754634,
-          "kp_rmse": 1.0626885436393632,
-          "kp_accuracy_0_5": 0.4098933853032214,
+          "max_abs_pmf_diff_vs_saved": 7.972055754423835e-08,
+          "tier_accuracy": 0.7894073139974779,
+          "tier_weighted_mae": 0.8796776993498305,
+          "kp_mae": 0.7678933088769154,
+          "kp_rmse": 1.0414676526614342,
+          "kp_accuracy_0_5": 0.41820474607359853,
           "storm_mean_truth": 5.923583662714098,
-          "storm_mean_tier_point": 3.561703996486605,
+          "storm_mean_tier_point": 3.7140974967061924,
           "ok": true
         }
       }
@@ -69,16 +76,16 @@
       "ok": true,
       "fields_checked": 58,
       "mismatches": [],
-      "val_ap": 0.31726772077316123,
-      "test_ap": 0.44719440389382054,
-      "test_bss": 0.24975125507314144
+      "val_ap": 0.33265628417638926,
+      "test_ap": 0.4743353023606894,
+      "test_bss": 0.2755826888873344
     },
     "live_checks": {
       "ok": true,
       "causality": {
         "ok": true,
         "issue_time": "2025-12-31T12:00:00",
-        "columns_checked": 114,
+        "columns_checked": 303,
         "differing_columns": []
       },
       "replay_frame_parity": {
@@ -111,5 +118,5 @@
   },
   "ok": true,
   "failures": [],
-  "elapsed_seconds": 30.61
+  "elapsed_seconds": 39.17
 }

@@ -30,6 +30,10 @@ import time
 
 import numpy as np
 import pandas as pd
+from scipy.optimize import minimize_scalar
+from scipy.special import expit, logit
+from sklearn.linear_model import LogisticRegression
+from sklearn.metrics import average_precision_score, roc_auc_score
 import torch
 from torch import nn
 from torch.nn import functional as F
@@ -43,9 +47,11 @@ from swx_transformer.config import Config as DataConfig
 from swx_transformer.data import FeatureScaler, StormDataset, context_quality, split_bounds
 from swx_transformer.models import PositionalEncoding
 
-SCHEMA = 'tiered_6h_live_v1'
+SCHEMA = 'tiered_6h_live_v2'
 HORIZON = 6
 KP_GRID = np.arange(28, dtype=float) / 3.0
+EVENT_THRESHOLDS = (5.0, 6.0, 7.0, 8.0)
+EVENT_CLASS_STARTS = (15, 18, 21, 24)
 TIER_EDGES = (4.0, 6.0)
 TIER_TOLS = (1.0, 0.7, 0.5)
 TIER_NAMES = ('quiet', 'active', 'storm')
@@ -263,6 +269,7 @@ class TieredConfig:
     issue_phase_features: bool = False
     min_wind_coverage: float = 0.5
     max_wind_age_hours: int = 6
+    max_kp_age_hours_since_close: float = 12.0
     d_model: int = 128
     nhead: int = 8
     num_encoder_layers: int = 3
@@ -300,11 +307,23 @@ class TieredConfig:
     lgbm_feature_fraction: float = 0.80
     lgbm_bagging_fraction: float = 0.80
     lgbm_lambda_l2: float = 1.0
+    event_lgbm_rounds: int = 450
+    event_lgbm_early_stopping: int = 50
+    event_lgbm_learning_rate: float = 0.03
+    event_lgbm_num_leaves: int = 63
+    event_lgbm_min_data_in_leaf: int = 100
+    event_lgbm_feature_fraction: float = 0.70
+    event_lgbm_bagging_fraction: float = 0.80
+    event_lgbm_lambda_l2: float = 5.0
+    event_lgbm_seeds: tuple[int, ...] = (42, 142, 242)
+    event_pos_weights: tuple[float, ...] = (6.0, 10.0, 15.0, 20.0)
+    tail_blend_alphas: tuple[float, ...] = (0.0, 0.25, 0.5, 0.75, 1.0)
+    tail_blend_crps_slack: float = 0.08
     threads: int = 4
     seed: int = 42
     device: str = 'cuda'
     num_workers: int = 0
-    output_dir: str = 'models/tiered_6h_v1'
+    output_dir: str = 'models/tiered_6h_v2'
     smoke: bool = False
 
     def __post_init__(self):
@@ -321,6 +340,8 @@ class TieredConfig:
             raise ValueError('Invalid dropout')
         if self.input_noise < 0.0 or self.weight_decay < 0.0:
             raise ValueError('Invalid regularization')
+        if self.max_kp_age_hours_since_close <= 0:
+            raise ValueError('max_kp_age_hours_since_close must be positive')
         if not (0.0 <= self.label_smoothing < 1.0):
             raise ValueError('Invalid label_smoothing')
         if not self.transformer_seeds or not self.lgbm_seeds:
@@ -330,6 +351,21 @@ class TieredConfig:
         self.lgbm_objectives = tuple(str(x) for x in self.lgbm_objectives)
         if any(x not in ('tier', 'weighted') for x in self.lgbm_objectives) or not self.lgbm_objectives:
             raise ValueError('lgbm_objectives must be a non-empty subset of tier/weighted')
+        if not self.event_lgbm_seeds:
+            raise ValueError('At least one event seed is required')
+        self.event_lgbm_seeds = tuple(int(x) for x in self.event_lgbm_seeds)
+        self.event_pos_weights = tuple(float(x) for x in self.event_pos_weights)
+        if len(self.event_pos_weights) != len(EVENT_THRESHOLDS) or any(x <= 0 for x in self.event_pos_weights):
+            raise ValueError('event_pos_weights must match EVENT_THRESHOLDS and be positive')
+        self.event_lgbm_rounds = int(self.event_lgbm_rounds)
+        self.event_lgbm_early_stopping = int(self.event_lgbm_early_stopping)
+        if self.event_lgbm_rounds < 1 or self.event_lgbm_early_stopping < 1:
+            raise ValueError('Invalid event LGBM schedule')
+        self.tail_blend_alphas = tuple(float(x) for x in self.tail_blend_alphas)
+        if not self.tail_blend_alphas or any(not (0.0 <= x <= 1.0) for x in self.tail_blend_alphas):
+            raise ValueError('tail_blend_alphas must be in [0, 1]')
+        if self.tail_blend_crps_slack < 0:
+            raise ValueError('Invalid tail_blend_crps_slack')
         for label, years in (('train', self.years_train), ('validation', self.years_val),
                              ('test', self.years_test)):
             if not years:
@@ -554,9 +590,25 @@ def train_lgbm_bag(config: TieredConfig, data, outdir=None, objective='weighted'
         callbacks = [lgb.early_stopping(config.lgbm_early_stopping, verbose=False)]
         if progress:
             callbacks.append(lgb.log_evaluation(50))
-        def feval_tier(preds, dataset):
-            return tier_eval(preds, dataset, raw_scores=(objective == 'tier'))
 
+        def feval_tier(preds, dataset):
+            labels = np.asarray(dataset.get_label(), dtype=int)
+            n = len(labels)
+            z = np.asarray(preds, dtype=float).reshape(n, 28)
+            p = _softmax_np(z) if objective == 'tier' else normalize_mass(z)
+            point = tier_point(p)
+            truth = labels / 3.0
+            acc = float((np.abs(point - truth) <= tier_tolerance(truth) + TOL_EPS).mean())
+            nll = float(-np.log(np.maximum(
+                p[np.arange(n), labels.clip(0, 27)], 1e-15)).mean())
+            if objective == 'tier':
+                return [('tier_accuracy', acc, True), ('tier_nll', nll, False)]
+            return [('tier_accuracy', acc, True), ('tier_nll', nll, False)]
+
+        if objective == 'tier':
+            params['metric'] = 'None'
+        else:
+            params['metric'] = 'multi_logloss'
         model = lgb.train(params, dtrain, num_boost_round=rounds, valid_sets=[dval],
                           feval=feval_tier, callbacks=callbacks)
         vp = predict_lgbm_probability(model, xva, objective)
@@ -570,8 +622,10 @@ def train_lgbm_bag(config: TieredConfig, data, outdir=None, objective='weighted'
         models.append({'seed': int(seed), 'file': name, 'best_iteration': best_iter})
         val_probs.append(vp)
         test_probs.append(tp)
+        best_val = model.best_score.get('valid_0', {})
         histories.append({'seed': int(seed), 'best_iteration': best_iter,
-                          'best_score': float(model.best_score['valid_0']['tier_accuracy'])})
+                          'best_score': float(best_val.get('tier_accuracy', 0.0)),
+                          'best_nll': float(best_val.get('tier_nll', best_val.get('multi_logloss', float('nan'))))})
         if progress:
             print(f'  LGBM seed {seed}: best_iter={best_iter} val_tier={histories[-1]["best_score"]:.4f}', flush=True)
     val_prob = normalize_mass(np.mean(np.stack(val_probs, axis=0), axis=0))
@@ -590,6 +644,285 @@ def train_lgbm_bag(config: TieredConfig, data, outdir=None, objective='weighted'
         'history': histories,
     }
     return result
+
+
+# ---------------------------------------------------------------------------
+# v2 calibration, event specialists and tail-aware PMF reconstruction
+# ---------------------------------------------------------------------------
+def _clip_prob(p):
+    return np.clip(np.asarray(p, dtype=float), 1e-5, 1.0 - 1e-5)
+
+
+def _logit_prob(p):
+    return logit(_clip_prob(p))
+
+
+def tail_probability_rows(probability, threshold):
+    start = max(0, min(28, int(math.ceil(float(threshold) * 3.0 - 1e-9))))
+    p = normalize_mass(probability)
+    return p[:, start:].sum(axis=1)
+
+
+def crps_rows(probability, truth):
+    p = normalize_mass(probability)
+    k = np.rint(np.asarray(truth, dtype=float) * 3).astype(int).clip(0, 27)
+    cdf = np.cumsum(p, axis=1)[:, :-1]
+    actual = (k[:, None] <= np.arange(27)[None, :]).astype(float)
+    return float(np.sum((cdf - actual) ** 2, axis=-1).mean() / 3.0)
+
+
+def nll_rows(probability, truth):
+    p = normalize_mass(probability)
+    k = np.rint(np.asarray(truth, dtype=float) * 3).astype(int).clip(0, 27)
+    return float(-np.log(np.maximum(p[np.arange(len(p)), k], 1e-15)).mean())
+
+
+def target_bin_summary(issue_times, truth, score, threshold=5.0):
+    """Target-bin max-score aggregation used by the formal TASK_SPEC protocol."""
+    issue = pd.DatetimeIndex(np.asarray(issue_times, dtype='datetime64[ns]'))
+    y = np.asarray(truth, dtype=float)
+    s = np.asarray(score, dtype=float)
+    bins = (issue + pd.Timedelta(hours=HORIZON)).floor('3h')
+    frame = pd.DataFrame({'target_bin': bins, 'truth': y, 'score': s})
+    grouped = frame.groupby('target_bin', sort=True).agg(
+        truth=('truth', 'first'), truth_min=('truth', 'min'),
+        truth_max=('truth', 'max'), score=('score', 'max'))
+    if ((grouped['truth_max'] - grouped['truth_min']) > 1e-5).any():
+        raise ValueError('Truth is not constant within a 3-hour target bin')
+    labels = (grouped['truth'].to_numpy(dtype=float) >= float(threshold)).astype(int)
+    values = grouped['score'].to_numpy(dtype=float)
+    ap = float(average_precision_score(labels, values)) if 0 < labels.sum() < len(labels) else None
+    auc = float(roc_auc_score(labels, values)) if 0 < labels.sum() < len(labels) else None
+    return {
+        'bins': int(len(grouped)),
+        'positives': int(labels.sum()),
+        'prevalence': float(labels.mean()) if len(labels) else None,
+        'ap': ap,
+        'auc': auc,
+        'mean_score': float(values.mean()) if len(values) else None,
+    }
+
+
+def fit_temperature_nll(mass, truth, bounds=(0.1, 6.0)) -> float:
+    """Validation-only proper-scoring temperature minimising row-level NLL."""
+    p = normalize_mass(mass)
+    k = np.rint(np.asarray(truth, dtype=float) * 3).astype(int).clip(0, 27)
+    idx = np.arange(len(p))
+
+    def objective(log_t):
+        q = apply_temperature(p, float(np.exp(log_t)))
+        return float(-np.log(np.maximum(q[idx, k], 1e-15)).mean())
+
+    res = minimize_scalar(objective, bounds=(math.log(bounds[0]), math.log(bounds[1])),
+                          method='bounded', options={'xatol': 1e-4})
+    return float(np.exp(res.x))
+
+
+def monotone_tails(tails):
+    q = np.clip(np.asarray(tails, dtype=float), 1e-7, 1.0 - 1e-7)
+    return np.minimum.accumulate(q, axis=1)
+
+
+def reconstruct_pmf_from_tails(pmf, tails):
+    """Rescale PMF interval masses so cumulative tails equal calibrated q5..q8.
+
+    Interval shape within each Kp band is preserved.  Inputs/outputs are valid
+    normalised PMFs on the 28-point Kp grid.
+    """
+    p = normalize_mass(pmf)
+    q = monotone_tails(tails)
+    starts = [0, *EVENT_CLASS_STARTS, p.shape[1]]
+    q_ext = np.concatenate([np.ones((len(p), 1)), q, np.zeros((len(p), 1))], axis=1)
+    out = np.zeros_like(p, dtype=float)
+    for i in range(len(starts) - 1):
+        lo, hi = starts[i], starts[i + 1]
+        mass = q_ext[:, i] - q_ext[:, i + 1]
+        raw = p[:, lo:hi]
+        raw_sum = raw.sum(axis=1, keepdims=True)
+        uniform = np.full_like(raw, 1.0 / max(1, hi - lo))
+        shape = np.where(raw_sum > 1e-12, raw / np.maximum(raw_sum, 1e-12), uniform)
+        out[:, lo:hi] = mass[:, None] * shape
+    out = np.maximum(out, 1e-12)
+    return normalize_mass(out)
+
+
+def train_event_lgbm_bag(config: TieredConfig, data, threshold: float,
+                         outdir=None, progress=True):
+    """Bagged binary LightGBM specialist for P(Kp >= threshold)."""
+    import lightgbm as lgb
+    outdir = Path(outdir or config.output_dir)
+    subdir = outdir / 'event_lgbm' / f'ge{int(threshold)}'
+    subdir.mkdir(parents=True, exist_ok=True)
+    tr, ytr = data['parts']['train']
+    va, yva = data['parts']['val']
+    te, yte = data['parts']['test']
+    cols = [str(c) for c in tr.columns if tr[c].notna().any()]
+    xtr = tr[cols].to_numpy(dtype=np.float32)
+    xva = va[cols].to_numpy(dtype=np.float32)
+    xte = te[cols].to_numpy(dtype=np.float32)
+    ytr_v = ytr[config.horizon].to_numpy(dtype=float)
+    yva_v = yva[config.horizon].to_numpy(dtype=float)
+    yte_v = yte[config.horizon].to_numpy(dtype=float)
+    btr = (ytr_v >= float(threshold)).astype(float)
+    bva = (yva_v >= float(threshold)).astype(float)
+    idx = list(EVENT_THRESHOLDS).index(float(threshold))
+    pos_weight = float(config.event_pos_weights[idx])
+    wtr = np.where(btr > 0.5, pos_weight, 1.0)
+    yva_used, yte_used = yva_v, yte_v
+    va_used_index = va.index
+    te_used_index = te.index
+    if config.smoke:
+        # Subsample only the training rows; validation/test predictions stay
+        # on the complete split so alignment with the ensemble is exact.
+        take = np.linspace(0, len(xtr) - 1, min(3000, len(xtr)), dtype=int)
+        xtr, btr, wtr = xtr[take], btr[take], wtr[take]
+    dtrain = lgb.Dataset(xtr, label=btr, weight=wtr,
+                         feature_name=cols)
+    dval = lgb.Dataset(xva, label=bva, reference=dtrain)
+    val_probs, test_probs, models, histories = [], [], [], []
+    for seed in config.event_lgbm_seeds:
+        params = {
+            'objective': 'binary',
+            'metric': 'auc',
+            'num_leaves': int(config.event_lgbm_num_leaves),
+            'learning_rate': float(config.event_lgbm_learning_rate),
+            'min_data_in_leaf': int(config.event_lgbm_min_data_in_leaf),
+            'feature_fraction': float(config.event_lgbm_feature_fraction),
+            'bagging_fraction': float(config.event_lgbm_bagging_fraction),
+            'bagging_freq': 1,
+            'lambda_l2': float(config.event_lgbm_lambda_l2),
+            'seed': int(seed),
+            'bagging_seed': int(seed) + 1,
+            'feature_fraction_seed': int(seed) + 2,
+            'num_threads': int(config.threads),
+            'verbosity': -1,
+            'force_col_wise': True,
+            'deterministic': True,
+        }
+        rounds = 40 if config.smoke else int(config.event_lgbm_rounds)
+        model = lgb.train(
+            params, dtrain, num_boost_round=rounds, valid_sets=[dval],
+            callbacks=[lgb.early_stopping(int(config.event_lgbm_early_stopping), verbose=False)])
+        pv = np.asarray(model.predict(xva, num_iteration=_best_iteration(model)), dtype=float)
+        pt = np.asarray(model.predict(xte, num_iteration=_best_iteration(model)), dtype=float)
+        name = f'event_ge{int(threshold)}_seed{seed}.txt'
+        path = subdir / name
+        tmp = path.with_suffix('.tmp')
+        model.save_model(str(tmp))
+        tmp.replace(path)
+        val_probs.append(pv)
+        test_probs.append(pt)
+        best_iter = _best_iteration(model)
+        best_auc = float(model.best_score.get('valid_0', {}).get('auc', float('nan')))
+        models.append({'seed': int(seed), 'file': name, 'best_iteration': best_iter})
+        histories.append({'seed': int(seed), 'best_iteration': best_iter,
+                          'best_auc': best_auc,
+                          'rows_positive_train': int(btr.sum()),
+                          'rows_positive_val': int(bva.sum())})
+        if progress:
+            print(f'  event ge{int(threshold)} seed {seed}: iter={best_iter} val_auc={best_auc:.4f}',
+                  flush=True)
+    val_prob = np.mean(np.stack(val_probs, axis=0), axis=0)
+    test_prob = np.mean(np.stack(test_probs, axis=0), axis=0)
+    return {
+        'threshold': float(threshold),
+        'pos_weight': pos_weight,
+        'models': models,
+        'seeds': [int(s) for s in config.event_lgbm_seeds],
+        'features': cols,
+        'val_probability': val_prob,
+        'test_probability': test_prob,
+        'val_truth': yva_used,
+        'test_truth': yte_used,
+        'val_times': va_used_index.to_numpy(dtype='datetime64[ns]'),
+        'test_times': te_used_index.to_numpy(dtype='datetime64[ns]'),
+        'history': histories,
+    }
+
+
+def fit_tail_stack_and_reconstruct(base_val, base_test, event_val, event_test,
+                                   times_val, truth_val, config: TieredConfig):
+    """Fit validation-only tail stackers, reconstruct PMF and choose blend alpha."""
+    base_val = normalize_mass(base_val)
+    base_test = normalize_mass(base_test)
+    y = np.asarray(truth_val, dtype=float)
+    if len(y) != len(base_val):
+        raise ValueError('Validation truth/PMF length mismatch')
+    stack_models = {}
+    q_val = np.zeros((len(base_val), len(EVENT_THRESHOLDS)), dtype=float)
+    q_test = np.zeros((len(base_test), len(EVENT_THRESHOLDS)), dtype=float)
+    for j, threshold in enumerate(EVENT_THRESHOLDS):
+        bt_val = tail_probability_rows(base_val, threshold)
+        bt_test = tail_probability_rows(base_test, threshold)
+        if threshold in event_val:
+            ev_val = np.asarray(event_val[threshold], dtype=float)
+            ev_test = np.asarray(event_test[threshold], dtype=float)
+            label = (y >= float(threshold)).astype(int)
+            positives = int(label.sum())
+            if positives >= 10 and (len(label) - positives) >= 10:
+                x_val = np.column_stack([_logit_prob(bt_val), _logit_prob(ev_val)])
+                x_test = np.column_stack([_logit_prob(bt_test), _logit_prob(ev_test)])
+                lr = LogisticRegression(C=0.5, solver='lbfgs', max_iter=2000)
+                lr.fit(x_val, label)
+                q_val[:, j] = lr.predict_proba(x_val)[:, 1]
+                q_test[:, j] = lr.predict_proba(x_test)[:, 1]
+                stack_models[str(int(threshold))] = {
+                    'kind': 'logit_stack',
+                    'features': ['pmf_tail', 'event_lgbm'],
+                    'coef': [float(v) for v in lr.coef_[0]],
+                    'intercept': float(lr.intercept_[0]),
+                    'val_positives_rows': positives,
+                }
+            else:
+                q_val[:, j] = bt_val
+                q_test[:, j] = bt_test
+                stack_models[str(int(threshold))] = {
+                    'kind': 'base_tail_fallback',
+                    'val_positives_rows': positives,
+                }
+        else:
+            q_val[:, j] = bt_val
+            q_test[:, j] = bt_test
+            stack_models[str(int(threshold))] = {
+                'kind': 'base_tail_fallback',
+                'val_positives_rows': int((y >= float(threshold)).sum()),
+            }
+    rec_val = reconstruct_pmf_from_tails(base_val, q_val)
+    rec_test = reconstruct_pmf_from_tails(base_test, q_test)
+    grid_rows = []
+    best_crps = float('inf')
+    for alpha in config.tail_blend_alphas:
+        vp = normalize_mass((1.0 - alpha) * base_val + alpha * rec_val)
+        crps = crps_rows(vp, y)
+        best_crps = min(best_crps, crps)
+        bins = target_bin_summary(times_val, y, tail_probability_rows(vp, 5.0))
+        grid_rows.append({
+            'alpha': float(alpha),
+            'crps': float(crps),
+            'nll': float(nll_rows(vp, y)),
+            'tail5_ap': bins['ap'],
+            'tail5_auc': bins['auc'],
+        })
+    feasible = [r for r in grid_rows
+                if r['crps'] <= best_crps + float(config.tail_blend_crps_slack)]
+    selected = max(
+        feasible,
+        key=lambda r: (r['tail5_ap'] if r['tail5_ap'] is not None else -1.0,
+                       -r['crps'],
+                       r['tail5_auc'] if r['tail5_auc'] is not None else -1.0))
+    alpha = float(selected['alpha'])
+    final_val = normalize_mass((1.0 - alpha) * base_val + alpha * rec_val)
+    final_test = normalize_mass((1.0 - alpha) * base_test + alpha * rec_test)
+    return {
+        'stack_models': stack_models,
+        'tail_blend_alpha': alpha,
+        'tail_blend_grid': grid_rows,
+        'validation_selection': selected,
+        'val_reconstructed': rec_val,
+        'test_reconstructed': rec_test,
+        'val_probability': final_val,
+        'test_probability': final_test,
+    }
 
 
 # ---------------------------------------------------------------------------

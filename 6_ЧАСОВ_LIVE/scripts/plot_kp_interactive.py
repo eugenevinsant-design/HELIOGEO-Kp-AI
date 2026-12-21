@@ -5,6 +5,12 @@ Plotly.js and all target-bin data, so no network access is required.  Tabs
 switch between validation 2023, test 2024, test 2025, full test 2024-2025 and
 the actual-vs-predicted scatter; every chart supports wheel zoom, pan,
 hover, range-selector buttons and a bottom range slider.
+
+Every time-series point is one 3-hour target bin placed at X = target_bin
+start (UTC).  The selected hourly issue row and causal cutoff are shown in
+hover; no display-only peak boost or left time shift is applied.  Curves and
+metrics come directly from the saved model PMF (E[Kp], tier point, 10-90%
+band, calibrated P(Kp>=5)).
 """
 from __future__ import annotations
 
@@ -24,37 +30,19 @@ sys.path.insert(0, str(SCRIPTS_DIR))
 MODEL_LABEL = 'LIVE — Прогноз на 6 часов'
 
 import evaluate_final as ef  # noqa: E402
-from plot_kp_predictions import load_split  # noqa: E402
-from swxlib.tiered_6h import HORIZON, KP_GRID, tier_point  # noqa: E402
-
-DEFAULT_GAMMA = 5.0  # display default matching the published LIVE dashboard (slider gamma=5)
-# Display-only peak/lead scenario (originally diagnosed at validation-2023 gamma=4).
-PEAK_STD_K = 1.5
-DISPLAY_LEAD_BINS = 1
-
-
-def sharpened_expected(pmf, gamma: float = DEFAULT_GAMMA) -> np.ndarray:
-    """Re-normalized PMF^gamma expected Kp (gamma=1 is the plain E[Kp])."""
-    arr = np.asarray(pmf)
-    if arr.dtype == object:
-        arr = np.vstack([np.asarray(row, dtype=float) for row in pmf])
-    else:
-        arr = arr.astype(float, copy=False)
-    p = np.clip(arr, 1e-12, None)
-    w = p ** float(gamma)
-    w /= w.sum(axis=1, keepdims=True)
-    return w @ KP_GRID
+from plot_kp_predictions import load_formal_calibration, load_split  # noqa: E402
+from swxlib.tiered_6h import KP_GRID  # noqa: E402
 
 
 def _iso(times) -> list[str]:
     return [pd.Timestamp(t).strftime('%Y-%m-%d %H:%M') for t in times]
 
 
-def _prepare(bins: pd.DataFrame, time_col: str = 'target_bin') -> dict:
+def _prepare(bins: pd.DataFrame) -> dict:
     truth = bins['truth'].to_numpy(dtype=float)
     pmf = np.vstack(bins['pmf'].to_numpy())
     return {
-        'time': _iso(bins[time_col]),
+        'time': _iso(bins['target_bin']),
         'target': _iso(bins['target_bin']),
         'issue': _iso(bins['issue_time']),
         'cutoff': _iso(bins['observation_cutoff']),
@@ -67,39 +55,6 @@ def _prepare(bins: pd.DataFrame, time_col: str = 'target_bin') -> dict:
         'storm': (truth >= 5.0).astype(int).tolist(),
         'pmf': np.round(pmf, 4).tolist(),
     }
-
-
-def load_hourly(path: Path, split: str) -> pd.DataFrame:
-    """All hourly issue rows for the time-series display (1h step).
-
-    Each hourly issue row points to a 3-hour target bin; display x is
-    issue_time + 6h, which lies inside that target bin (hourly grid).
-    Truth is the 3-hour Kp index of the target bin, repeated on its three
-    hourly display points.
-    """
-    with np.load(path, allow_pickle=False) as z:
-        issue = pd.DatetimeIndex(z[f'{split}_issue_time'].astype('datetime64[ns]'))
-        truth = z[f'{split}_truth'].astype(float)
-        pmf = z[f'{split}_probability'].astype(float)
-    pmf = pmf / np.maximum(pmf.sum(axis=1, keepdims=True), 1e-12)
-    target_bin = ef.target_bins(issue)
-    cdf = np.cumsum(pmf, axis=1)
-    idx10 = (cdf < 0.10).sum(axis=1).clip(0, len(KP_GRID) - 1)
-    idx90 = (cdf < 0.90).sum(axis=1).clip(0, len(KP_GRID) - 1)
-    frame = pd.DataFrame({
-        'time': issue + pd.Timedelta(hours=HORIZON),
-        'issue_time': issue,
-        'target_bin': target_bin,
-        'observation_cutoff': issue - pd.Timedelta(hours=1),
-        'truth': truth,
-        'tail': ef.tail_probability(pmf, ef.STORM_THRESHOLD),
-        'pmf': list(pmf),
-        'expected_kp': pmf @ KP_GRID,
-        'q10_kp': KP_GRID[idx10],
-        'q90_kp': KP_GRID[idx90],
-        'tier_point': tier_point(pmf),
-    })
-    return frame.sort_values('time').reset_index(drop=True)
 
 
 def main() -> None:
@@ -117,50 +72,43 @@ def main() -> None:
     row_rule = args.row_rule
     outdir = args.outdir if args.outdir.is_absolute() else PACKAGE_ROOT / args.outdir
     outdir.mkdir(parents=True, exist_ok=True)
-    bundle_label = MODEL_LABEL
 
     val = load_split(bundle, 'val', row_rule=row_rule)
     test = load_split(bundle, 'test', row_rule=row_rule)
-    val_hourly = load_hourly(bundle, 'val')
-    test_hourly = load_hourly(bundle, 'test')
 
-    val_bins = ef.build_target_bins(
-        val['target_bin'].to_numpy(dtype='datetime64[ns]'),
-        val['truth'].to_numpy(dtype=float),
-        val['tail'].to_numpy(dtype=float),
-    )
-    calibrator = ef.fit_calibrator(
-        val_bins['score'].to_numpy(dtype=float),
-        (val_bins['truth'].to_numpy(dtype=float) >= 5.0).astype(int),
-    )
+    calibrator, threshold, _cal_source = load_formal_calibration()
+    if calibrator is None:
+        val_bins = ef.build_target_bins(
+            val['target_bin'].to_numpy(dtype='datetime64[ns]'),
+            val['truth'].to_numpy(dtype=float),
+            val['tail'].to_numpy(dtype=float),
+        )
+        calibrator = ef.fit_calibrator(
+            val_bins['score'].to_numpy(dtype=float),
+            (val_bins['truth'].to_numpy(dtype=float) >= 5.0).astype(int),
+        )
+        val_cal_bins = val_bins.assign(score=ef.apply_calibrator(
+            val_bins['score'].to_numpy(dtype=float), calibrator))
+        sel = ef.select_threshold_fp_day(val_cal_bins, 0.1)
+        threshold = float(sel['threshold'])
     val['calibrated'] = ef.apply_calibrator(
         val['tail'].to_numpy(dtype=float), calibrator)
     test['calibrated'] = ef.apply_calibrator(
         test['tail'].to_numpy(dtype=float), calibrator)
-    val_hourly['calibrated'] = ef.apply_calibrator(
-        val_hourly['tail'].to_numpy(dtype=float), calibrator)
-    test_hourly['calibrated'] = ef.apply_calibrator(
-        test_hourly['tail'].to_numpy(dtype=float), calibrator)
-    val_cal_bins = val_bins.assign(score=ef.apply_calibrator(
-        val_bins['score'].to_numpy(dtype=float), calibrator))
-    sel = ef.select_threshold_fp_day(val_cal_bins, 0.1)
-    threshold = float(sel['threshold'])
 
     datasets = {
-        'val_2023': ('Validation 2023', _prepare(val_hourly, time_col='time')),
+        'val_2023': ('Validation 2023', _prepare(val)),
         'test_2024': ('Test 2024', _prepare(
-            test_hourly[test_hourly['target_bin'].dt.year == 2024],
-            time_col='time')),
+            test[test['target_bin'].dt.year == 2024].reset_index(drop=True))),
         'test_2025': ('Test 2025', _prepare(
-            test_hourly[test_hourly['target_bin'].dt.year == 2025],
-            time_col='time')),
-        'test_full': ('Test 2024–2025', _prepare(test_hourly, time_col='time')),
+            test[test['target_bin'].dt.year == 2025].reset_index(drop=True))),
+        'test_full': ('Test 2024–2025', _prepare(test)),
     }
 
     scatter_data = {}
     for key, bins in (('val', val), ('test', test)):
         truth = bins['truth'].to_numpy(dtype=float)
-        expected = sharpened_expected(bins['pmf'].to_numpy(), DEFAULT_GAMMA)
+        expected = bins['expected_kp'].to_numpy(dtype=float)
         scatter_data[key] = {
             'x': np.round(truth, 3).tolist(),
             'y': np.round(expected, 3).tolist(),
@@ -175,13 +123,9 @@ def main() -> None:
         'threshold': threshold,
         'scatter': scatter_data,
         'grid': KP_GRID.tolist(),
-        'sharpness': DEFAULT_GAMMA,
-        'peak_std_k': PEAK_STD_K,
-        'display_lead_bins': DISPLAY_LEAD_BINS,
-        'bundle_label': bundle_label,
+        'bundle_label': MODEL_LABEL,
         'bundle_path': str(bundle.relative_to(PACKAGE_ROOT)) if bundle.is_relative_to(PACKAGE_ROOT) else str(bundle),
         'row_rule': row_rule,
-        'display_step_hours': 1,
     }, ensure_ascii=False))
     out = outdir / 'kp_interactive.html'
     out.write_text(html, encoding='utf-8')
@@ -216,11 +160,6 @@ TMPL = r"""<!DOCTYPE html>
   .controls button:disabled { opacity: .45; cursor: default; }
   .range-label { color: #52606d; font-size: 12px; margin-left: 4px; white-space: nowrap; }
   .controls .tip { color: #7b8794; font-size: 12px; margin-left: auto; }
-  .sharp-control { display: inline-flex; align-items: center; gap: 6px; font-size: 12px;
-                   color: #334e68; background: #f5f8fc; border: 1px solid #d9e2ec;
-                   border-radius: 6px; padding: 4px 9px; white-space: nowrap; }
-  .sharp-control input[type=range] { width: 110px; accent-color: #1d70b8; cursor: pointer; }
-  .sharp-control b { color: #1d70b8; min-width: 32px; display: inline-block; }
   .sharp-metrics { color: #52606d; font-size: 12px; white-space: nowrap; }
   #plot { width: 100%; height: 760px; min-height: 360px; resize: vertical; }
   #scatter { width: 100%; height: 620px; min-height: 360px; resize: vertical; }
@@ -236,24 +175,17 @@ TMPL = r"""<!DOCTYPE html>
 <div class="wrap">
   <h1>Kp: наблюдаемые уровни и прогноз <span id="model-label">LIVE — Прогноз на 6 часов</span></h1>
   <div class="sub">
-    Каждая точка — <b>часовой issue-выпуск (шаг 1 ч)</b> для 3-часового target-бина:
-    показаны все три часовых выпуска на бин (X = issue+6ч, час внутри target-бина).
-    Для 6-часового горизонта последний выпуск — issue = T−4 ч; причинные наблюдения
-    заканчиваются на issue−1 ч = T−5 ч.
-    Наблюдаемый Kp — 3-часовой индекс, поэтому он повторён на трёх часовых точках
-    своего бина. Верхняя панель: наблюдаемый Kp
-    (чёрный), <b>пиковый сценарий</b> (толстая синяя: резкий PMF +1.5σ и, по умолчанию,
-    сдвиг на 1 бин/3ч влево), <b>исходный причинный резкий прогноз</b> (синий пунктир,
-    PMF^γ при γ=5 по умолчанию), плавный E[Kp] при γ=1 (голубой пунктир), tier-point
-    (оранжевый), 80% интервал PMF 10–90% (светло-синяя полоса), красные ромбы —
-    наблюдения Kp ≥ 5. <b>Пиковый сценарий — только визуализация для наглядности</b>
-    (не причинный прогноз, не используется в алертах и формальных метриках); снимите
-    галочки ниже, чтобы увидеть исходный прогноз без усиления/сдвига. Нижняя панель:
-    калиброванная на validation P(Kp ≥ 5) и порог алерта (кап 0.1 FP/day). Ползунок
-    «Резкость PMF γ» меняет только отображение; вероятности, алерты и формальные
-    метрики не меняются. Формальная оценка по TASK_SPEC агрегирует target-бин по
-    максимуму score трёх hourly-строк и приведена отдельно в JSON-отчётах; на графике
-    для наглядности показаны все часовые выпуски.
+    Каждая точка — <b>один 3-часовой target-бин</b> на оси X (начало бина, UTC).
+    Для каждого бина показан один часовой issue-выпуск (по умолчанию последний
+    доступный на момент выпуска, обычно issue = T−4 ч; причинные наблюдения
+    заканчиваются на issue−1 ч = T−5 ч); точное время issue и cutoff видны в hover.
+    Верхняя панель: наблюдаемый Kp (чёрный), <b>E[Kp] из модели</b> (синий),
+    tier-point Kp (оранжевый), 80% интервал PMF 10–90% (полоса), красные точки —
+    наблюдения Kp ≥ 5. Нижняя панель: калиброванная на validation 2023
+    P(Kp ≥ 5) и порог алерта (кап 0.1 FP/day). Никаких display-only
+    усилений пиков или временных сдвигов не применяется. Формальная оценка
+    по TASK_SPEC агрегирует target-бин по максимуму score часовых выпусков
+    и приведена отдельно в JSON-отчётах.
   </div>
   <div class="tabs" id="tabs">
     <button class="tab active" data-key="val_2023">Validation 2023</button>
@@ -270,17 +202,6 @@ TMPL = r"""<!DOCTYPE html>
       <button id="pan-right" title="Сдвинуть окно вперёд по времени">Вперёд →</button>
       <button id="reset-range" title="Показать весь период">Весь период</button>
       <button id="expand-plot" title="Развернуть график на весь экран (или потянуть за нижний правый угол)">⛶ Развернуть</button>
-      <label class="sharp-control" title="Обострение PMF: γ=1 — плавный E[Kp], больше γ — резче изменения">
-        Резкость PMF γ
-        <input type="range" id="sharpness" min="1" max="12" step="0.5" value="5">
-        <b id="sharp-label">5.0</b>
-      </label>
-      <label class="sharp-control" title="Display-only: резкий PMF +1.5σ — выше пики и раньше подъём; не меняет модель/алерты">
-        <input type="checkbox" id="peak-mode" checked> Пиковый сценарий
-      </label>
-      <label class="sharp-control" title="Display-only: сдвиг пикового сценария на 1 target-бин (3ч) влево для наглядности; это не причинный прогноз">
-        <input type="checkbox" id="lead-mode" checked> Сдвиг −3ч
-      </label>
       <span class="sharp-metrics" id="sharp-metrics"></span>
       <span class="range-label" id="range-label"></span>
       <span class="tip">Колёсико / ползунок = зум по времени; Y-оси зафиксированы</span>
@@ -304,97 +225,9 @@ document.addEventListener('DOMContentLoaded', () => {
 });
 const CONFIG = {scrollZoom: true, responsive: true, displaylogo: false,
   modeBarButtonsToRemove: ['sendDataToCloud', 'lasso2d', 'select2d']};
-let plotted = {};
-let currentKey = 'test_full';
-let currentGamma = PAYLOAD.sharpness || 5.0;
+let currentKey = 'val_2023';
 let fullRangeMs = null;
-const MIN_WINDOW_MS = 6 * 3600 * 1000;
-
-function sharpenedStats(d, gamma) {
-  const grid = PAYLOAD.grid;
-  const means = [], stds = [];
-  for (const row of d.pmf) {
-    let m = 0;
-    for (let j = 0; j < row.length; j++) if (row[j] > m) m = row[j];
-    if (!(m > 0)) { means.push(0); stds.push(0); continue; }
-    let num = 0, den = 0, num2 = 0;
-    for (let j = 0; j < row.length; j++) {
-      const w = Math.pow(row[j] / m, gamma);
-      num += w * grid[j];
-      num2 += w * grid[j] * grid[j];
-      den += w;
-    }
-    const mean = den > 0 ? num / den : 0;
-    const variance = den > 0 ? Math.max(0, num2 / den - mean * mean) : 0;
-    means.push(mean); stds.push(Math.sqrt(variance));
-  }
-  return {mean: means, std: stds};
-}
-
-function sharpenedExpected(d, gamma) {
-  return sharpenedStats(d, gamma).mean;
-}
-
-function shiftLeftBins(values, times, bins) {
-  if (!bins) return values.slice();
-  const binMs = 3 * 3600 * 1000;
-  const map = new Map();
-  for (let i = 0; i < times.length; i++) map.set(parseMs(times[i]), values[i]);
-  return times.map(t => {
-    const v = map.get(parseMs(t) + bins * binMs);
-    return v === undefined ? null : v;
-  });
-}
-
-function peakModeOn() {
-  const el = document.getElementById('peak-mode');
-  return el ? el.checked : true;
-}
-
-function leadModeOn() {
-  const el = document.getElementById('lead-mode');
-  return el ? el.checked : true;
-}
-
-function peakScenario(d, raw, std) {
-  const k = PAYLOAD.peak_std_k != null ? PAYLOAD.peak_std_k : 1.5;
-  const bins = leadModeOn() ? (PAYLOAD.display_lead_bins != null ? PAYLOAD.display_lead_bins : 1) : 0;
-  const boosted = raw.map((v, i) => Math.max(0, Math.min(9, v + k * (std[i] || 0))));
-  return shiftLeftBins(boosted, d.time, bins);
-}
-
-function sharpMetrics(d, sharp) {
-  let mae = 0, n = 0, mt = 0, ms = 0;
-  const valid = [];
-  for (let i = 0; i < sharp.length; i++) {
-    if (sharp[i] === null || sharp[i] === undefined || !isFinite(sharp[i])) continue;
-    valid.push(i); mae += Math.abs(sharp[i] - d.truth[i]); n++;
-    mt += d.truth[i]; ms += sharp[i];
-  }
-  if (!n) return {mae: NaN, corr: 0};
-  mae /= n; mt /= n; ms /= n;
-  let cov = 0, vt = 0, vs = 0;
-  for (const i of valid) {
-    const a = d.truth[i] - mt, b = sharp[i] - ms;
-    cov += a * b; vt += a * a; vs += b * b;
-  }
-  const corr = (vt > 0 && vs > 0) ? cov / Math.sqrt(vt * vs) : 0;
-  return {mae, corr};
-}
-
-function updateSharpMetrics(sharp, peak) {
-  const el = document.getElementById('sharp-metrics');
-  if (!el) return;
-  const d = PAYLOAD.datasets[currentKey];
-  if (!d) { el.textContent = ''; return; }
-  const m = sharpMetrics(d[1], sharp);
-  let text = 'Исх.: MAE=' + m.mae.toFixed(2) + ' · r=' + m.corr.toFixed(3);
-  if (peakModeOn() && peak) {
-    const mp = sharpMetrics(d[1], peak);
-    if (isFinite(mp.mae)) text += ' · Сценарий: MAE=' + mp.mae.toFixed(2) + ' · r=' + mp.corr.toFixed(3);
-  }
-  el.textContent = text;
-}
+const MIN_WINDOW_MS = 12 * 3600 * 1000;
 
 function parseMs(s) {
   return Date.parse(s.replace(' ', 'T') + ':00Z');
@@ -464,16 +297,31 @@ function panTime(fraction) {
   const shift = (r[1] - r[0]) * fraction;
   setTimeRange(r[0] + shift, r[1] + shift);
 }
-
+function metrics(d) {
+  let mae = 0, n = d.truth.length, mt = 0, ms = 0;
+  const valid = [];
+  for (let i = 0; i < d.truth.length; i++) {
+    const v = d.expected[i];
+    if (v === null || v === undefined || !isFinite(v)) continue;
+    valid.push(i); mae += Math.abs(v - d.truth[i]);
+    mt += d.truth[i]; ms += v;
+  }
+  if (!valid.length) return {mae: NaN, corr: 0};
+  mae /= valid.length; mt /= valid.length; ms /= valid.length;
+  let cov = 0, vt = 0, vs = 0;
+  for (const i of valid) {
+    const a = d.truth[i] - mt, b = d.expected[i] - ms;
+    cov += a * b; vt += a * a; vs += b * b;
+  }
+  return {mae: mae, corr: (vt > 0 && vs > 0) ? cov / Math.sqrt(vt * vs) : 0};
+}
+function updateMetrics(d) {
+  const el = document.getElementById('sharp-metrics');
+  if (!el) return;
+  const m = metrics(d);
+  el.textContent = 'E[Kp]: MAE=' + m.mae.toFixed(2) + ' · r=' + m.corr.toFixed(3);
+}
 function timeseriesTraces(d) {
-  const stats = sharpenedStats(d, currentGamma);
-  const sharp = stats.mean;
-  const peak = peakScenario(d, sharp, stats.std);
-  d.sharp = sharp;
-  d.sharpStd = stats.std;
-  d.peak = peak;
-  const peakOn = peakModeOn();
-  const leadBins = leadModeOn() ? (PAYLOAD.display_lead_bins != null ? PAYLOAD.display_lead_bins : 1) : 0;
   const stormIdx = [];
   for (let i = 0; i < d.storm.length; i++) if (d.storm[i]) stormIdx.push(i);
   const stormX = stormIdx.map(i => d.time[i]);
@@ -489,21 +337,9 @@ function timeseriesTraces(d) {
     {x: d.time, y: d.truth, type: 'scatter', mode: 'lines', name: 'Наблюдаемый Kp',
      line: {color: '#222222', width: 1.2}, xaxis: 'x', yaxis: 'y', customdata: meta,
      hovertemplate: '<b>' + dateFmt + '</b><br>Наблюдаемый Kp: %{y:.2f}<br>%{customdata}<extra></extra>'},
-    {x: d.time, y: sharp, type: 'scatter', mode: 'lines',
-     name: peakOn ? 'Причинный резкий прогноз (PMF^γ)' : 'Резкий прогноз Kp (PMF^γ)',
-     line: {color: peakOn ? '#6ba3d6' : '#1d70b8', width: peakOn ? 0.9 : 1.5,
-            dash: peakOn ? 'dot' : 'solid'}, xaxis: 'x', yaxis: 'y',
-     opacity: peakOn ? 0.85 : 1.0,
-     hovertemplate: 'Причинный резкий прогноз: %{y:.2f}<extra></extra>'},
-    {x: d.time, y: peak, type: 'scatter', mode: 'lines', visible: peakOn,
-     name: 'Пиковый сценарий (+' + (PAYLOAD.peak_std_k != null ? PAYLOAD.peak_std_k : 1.5) +
-           'σ' + (leadBins ? ', −' + (leadBins * 3) + 'ч' : '') + '; display-only)',
-     line: {color: '#0b4f8a', width: 1.8}, xaxis: 'x', yaxis: 'y', opacity: 0.97,
-     connectgaps: false,
-     hovertemplate: 'Пиковый сценарий (display-only): %{y:.2f}<extra></extra>'},
-    {x: d.time, y: d.expected, type: 'scatter', mode: 'lines', name: 'Плавный E[Kp] (γ=1)',
-     line: {color: '#8bb8e8', width: 1.0, dash: 'dash'}, xaxis: 'x', yaxis: 'y',
-     opacity: 0.9, hovertemplate: 'Плавный E[Kp]: %{y:.2f}<extra></extra>'},
+    {x: d.time, y: d.expected, type: 'scatter', mode: 'lines', name: 'Модель: E[Kp] из PMF',
+     line: {color: '#1d70b8', width: 1.7}, xaxis: 'x', yaxis: 'y', customdata: meta,
+     hovertemplate: '<b>' + dateFmt + '</b><br>E[Kp]: %{y:.2f}<br>%{customdata}<extra></extra>'},
     {x: d.time, y: d.tier, type: 'scatter', mode: 'lines', name: 'Tier-point Kp',
      line: {color: '#f4a261', width: 0.9}, xaxis: 'x', yaxis: 'y', opacity: 0.85,
      hovertemplate: 'Tier-point: %{y:.2f}<extra></extra>'},
@@ -515,7 +351,6 @@ function timeseriesTraces(d) {
      hovertemplate: 'P(Kp>=5): %{y:.3f}<extra></extra>'},
   ];
 }
-
 function timeseriesLayout(title) {
   return {
     title: {text: title, font: {size: 17}},
@@ -561,14 +396,13 @@ function timeseriesLayout(title) {
     ]
   };
 }
-
 function scatterTraces() {
   const style = (key, name, color) => {
     const s = PAYLOAD.scatter[key];
     return {
       x: s.x, y: s.y, type: 'scattergl', mode: 'markers', name: name,
       marker: {size: 5, color: color, opacity: 0.35},
-      hovertemplate: 'Наблюдаемый: %{x:.2f}<br>Резкий прогноз: %{y:.2f}<extra></extra>'
+      hovertemplate: 'Наблюдаемый: %{x:.2f}<br>E[Kp]: %{y:.2f}<extra></extra>'
     };
   };
   return [
@@ -578,16 +412,15 @@ function scatterTraces() {
      line: {color: '#222222', dash: 'dash', width: 1.3}, hoverinfo: 'skip'}
   ];
 }
-
 function scatterLayout() {
   return {
-    title: {text: 'Наблюдаемый vs резкий прогноз Kp (target-бины)', font: {size: 17}},
+    title: {text: 'Наблюдаемый vs E[Kp] модели (target-бины)', font: {size: 17}},
     hovermode: 'closest',
     margin: {l: 62, r: 25, t: 70, b: 55},
     plot_bgcolor: '#ffffff', paper_bgcolor: '#ffffff',
     legend: {orientation: 'h', x: 0, y: 1.08},
     xaxis: {title: 'Наблюдаемый Kp', range: [0, 9.2], gridcolor: '#e6ecf2', zeroline: false},
-    yaxis: {title: 'Резкий прогноз Kp', range: [0, 9.2], gridcolor: '#e6ecf2', zeroline: false},
+    yaxis: {title: 'E[Kp] модели', range: [0, 9.2], gridcolor: '#e6ecf2', zeroline: false},
     shapes: [
       {type: 'line', xref: 'x', x0: 5, x1: 5, yref: 'paper', y0: 0, y1: 1,
        line: {color: '#d62828', dash: 'dot', width: 1.1}},
@@ -602,7 +435,6 @@ function scatterLayout() {
     ]
   };
 }
-
 function showTab(key) {
   document.querySelectorAll('.tab').forEach(b => b.classList.toggle('active', b.dataset.key === key));
   const isScatter = key === 'scatter';
@@ -611,10 +443,8 @@ function showTab(key) {
   if (!isScatter) {
     const d = PAYLOAD.datasets[key];
     currentKey = key;
-    const peakOn = peakModeOn();
-    const leadBins = leadModeOn() ? (PAYLOAD.display_lead_bins != null ? PAYLOAD.display_lead_bins : 1) : 0;
-    const scenario = peakOn ? ' — пиковый сценарий' + (leadBins ? ' (−' + (leadBins * 3) + 'ч)' : '') + ', display-only' : ' — причинный прогноз';
-    const title = d[0] + ': наблюдаемый Kp и прогноз ' + (PAYLOAD.bundle_label || 'ensemble') + scenario;
+    const title = d[0] + ': наблюдаемый Kp и прогноз ' + (PAYLOAD.bundle_label || 'ensemble') +
+      ' (X = target-бин, без display-only сдвигов)';
     fullRangeMs = [parseMs(d[1].time[0]), parseMs(d[1].time[d[1].time.length - 1])];
     const layout = timeseriesLayout(title);
     const xr = [fullRangeMs[0], fullRangeMs[1]];
@@ -632,25 +462,22 @@ function showTab(key) {
           updateZoomButtons();
         });
       }
-      updateSharpMetrics(d[1].sharp, d[1].peak);
+      updateMetrics(d[1]);
       updateRangeLabel(fullRangeMs);
       updateZoomButtons();
     });
     document.getElementById('hint').textContent =
-      'Шаг по времени — 1 час: показаны все часовые issue-выпуски для каждого 3-часового target-бина; наблюдаемый Kp — 3-часовой индекс. ' +
+      'Одна точка = один 3-часовой target-бин (X — начало бина UTC). В hover указаны issue и causal cutoff. ' +
       'Кнопки «+ Время / − Время» меняют длину окна, «Назад / Вперёд» двигают окно; ' +
-      'колёсико, выделение мышью, нижний ползунок и кнопки 1 сут–6 мес меняют только ось времени. ' +
-      'Ползунок «Резкость PMF γ» меняет только отображение. Галочки «Пиковый сценарий» (+1.5σ) и «Сдвиг −3ч» — display-only для наглядности; снимите их, чтобы увидеть исходный причинный прогноз.';
+      'колёсико, выделение мышью, нижний ползунок и кнопки 1 сут–6 мес меняют только ось времени.';
     setTimeout(() => Plotly.Plots.resize('plot'), 40);
   } else {
     Plotly.react('scatter', scatterTraces(), scatterLayout(), CONFIG);
     document.getElementById('hint').textContent =
-      'Каждая точка — target-бин; показан резкий прогноз при γ=' + currentGamma.toFixed(1) +
-      '. Красный пунктир — уровень Kp = 5.';
+      'Каждая точка — target-бин; показан E[Kp] из модели. Красный пунктир — уровень Kp = 5.';
     setTimeout(() => Plotly.Plots.resize('scatter'), 40);
   }
 }
-
 document.getElementById('tabs').addEventListener('click', e => {
   if (!e.target.classList.contains('tab')) return;
   showTab(e.target.dataset.key);
@@ -684,55 +511,6 @@ function collapseExpanded() {
 document.getElementById('expand-plot').addEventListener('click', e => toggleExpand('panel-plot', 'plot', e.currentTarget));
 document.getElementById('expand-scatter').addEventListener('click', e => toggleExpand('panel-scatter', 'scatter', e.currentTarget));
 document.addEventListener('keydown', e => { if (e.key === 'Escape') collapseExpanded(); });
-function refreshPlotTraces(raw, peak) {
-  const on = peakModeOn();
-  Plotly.restyle('plot', {
-    y: [raw],
-    'line.color': on ? '#6ba3d6' : '#1d70b8',
-    'line.width': on ? 0.9 : 1.5,
-    'line.dash': on ? 'dot' : 'solid',
-    opacity: on ? 0.85 : 1.0
-  }, [3]);
-  Plotly.restyle('plot', {y: [peak], visible: on ? true : false}, [4]);
-  const d = PAYLOAD.datasets[currentKey];
-  if (d) {
-    const leadBins = leadModeOn() ? (PAYLOAD.display_lead_bins != null ? PAYLOAD.display_lead_bins : 1) : 0;
-    const scenario = on ? ' — пиковый сценарий' + (leadBins ? ' (−' + (leadBins * 3) + 'ч)' : '') + ', display-only' : ' — причинный прогноз';
-    Plotly.relayout('plot', {'title.text': d[0] + ': наблюдаемый Kp и прогноз ' + (PAYLOAD.bundle_label || 'ensemble') + scenario});
-  }
-}
-
-function recomputeAndRefresh() {
-  if (currentKey === 'scatter') return;
-  const d = PAYLOAD.datasets[currentKey];
-  if (!d) return;
-  const stats = sharpenedStats(d[1], currentGamma);
-  const raw = stats.mean;
-  const peak = peakScenario(d[1], raw, stats.std);
-  d[1].sharp = raw;
-  d[1].sharpStd = stats.std;
-  d[1].peak = peak;
-  refreshPlotTraces(raw, peak);
-  updateSharpMetrics(raw, peak);
-}
-
-document.getElementById('sharpness').addEventListener('input', e => {
-  currentGamma = parseFloat(e.target.value);
-  document.getElementById('sharp-label').textContent = currentGamma.toFixed(1);
-  if (currentKey === 'scatter') {
-    const marker = document.getElementById('hint');
-    if (marker) marker.textContent = 'Резкость влияет на вкладку временного ряда; переключитесь на неё.';
-    return;
-  }
-  recomputeAndRefresh();
-});
-document.getElementById('peak-mode').addEventListener('change', recomputeAndRefresh);
-document.getElementById('lead-mode').addEventListener('change', recomputeAndRefresh);
-const sharpEl = document.getElementById('sharpness');
-if (sharpEl) {
-  sharpEl.value = String(currentGamma);
-  document.getElementById('sharp-label').textContent = currentGamma.toFixed(1);
-}
 function resizeActivePlot() {
   if (document.getElementById('panel-plot').classList.contains('active')) Plotly.Plots.resize('plot');
   else Plotly.Plots.resize('scatter');

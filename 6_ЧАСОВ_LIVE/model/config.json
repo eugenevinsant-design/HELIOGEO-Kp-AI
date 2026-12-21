@@ -44,6 +44,7 @@
   "issue_phase_features": true,
   "min_wind_coverage": 0.5,
   "max_wind_age_hours": 6,
+  "max_kp_age_hours_since_close": 12.0,
   "d_model": 128,
   "nhead": 8,
   "num_encoder_layers": 3,
@@ -92,6 +93,33 @@
   "lgbm_feature_fraction": 0.8,
   "lgbm_bagging_fraction": 0.8,
   "lgbm_lambda_l2": 1.0,
+  "event_lgbm_rounds": 450,
+  "event_lgbm_early_stopping": 50,
+  "event_lgbm_learning_rate": 0.03,
+  "event_lgbm_num_leaves": 63,
+  "event_lgbm_min_data_in_leaf": 100,
+  "event_lgbm_feature_fraction": 0.7,
+  "event_lgbm_bagging_fraction": 0.8,
+  "event_lgbm_lambda_l2": 5.0,
+  "event_lgbm_seeds": [
+    42,
+    142,
+    242
+  ],
+  "event_pos_weights": [
+    6.0,
+    10.0,
+    15.0,
+    20.0
+  ],
+  "tail_blend_alphas": [
+    0.0,
+    0.25,
+    0.5,
+    0.75,
+    1.0
+  ],
+  "tail_blend_crps_slack": 0.08,
   "threads": 10,
   "seed": 42,
   "device": "auto",

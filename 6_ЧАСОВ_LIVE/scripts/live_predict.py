@@ -44,6 +44,7 @@ from swxlib.point_decision import optimal_point  # noqa: E402
 from swxlib.probability import normalize_mass  # noqa: E402
 from swxlib.tiered_6h import (  # noqa: E402
     KP_GRID,
+    SCHEMA,
     TieredConfig,
     data_config,
     tier_point,
@@ -177,7 +178,7 @@ def main() -> None:
     quality = issue_quality(frame, features, issue_time, config, mode=args.mode, meta=meta)
     payload = {
         'model_name': MODEL_NAME,
-        'schema': 'tiered_6h_live_v1',
+        'schema': SCHEMA,
         'generated_utc': datetime.now(timezone.utc).isoformat(timespec='seconds'),
         'mode': args.mode,
         'issue_time_utc': issue_time.isoformat() + 'Z',
@@ -217,6 +218,7 @@ def main() -> None:
     payload['calibration'] = {
         'temperatures': result['temperatures'],
         'blend_weights': result['blend_weights'],
+        'tail_blend_alpha': result.get('tail_blend_alpha'),
     }
     if not quality['ok']:
         payload['message'] = 'DEGRADED diagnostic output only; data quality checks failed.'

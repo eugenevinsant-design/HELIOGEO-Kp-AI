@@ -1,7 +1,7 @@
 # TASK_SPEC_LIVE — 6-часовая детекция бурь Kp в оперативном LIVE-пакете
 
 Паспорт задачи для пакета `6_ЧАСОВ_LIVE` (технический идентификатор модели
-`tiered_6h_live_v1`). Формальный протокол оценки совпадает с замороженным
+`tiered_6h_live_v2`). Формальный протокол оценки совпадает с замороженным
 `FINISH_ПРОГНОЗ_НА_6_ЧАСОВ/TASK_SPEC.md`, но контракт данных и оперативная
 часть адаптированы к реальному live-источнику: солнечный ветер/IMF/Dst
 берутся из OMNI2 в обучении и из NOAA RTSW / Kyoto Dst в работе, а Kp,
@@ -46,9 +46,10 @@ SN и F10.7 — из одного и того же файла GFZ.
 |---|---|---|
 | `speed`, `density`, `bt`, `by_gsm`, `bz_gsm` | OMNI2 hourly (`data/omni/omni2_YYYY.dat`) | NOAA SWPC RTSW 1-min, active primary spacecraft, часовое среднее при ≥30 валидных минутах |
 | `dst` | OMNI2 hourly | NOAA SWPC Kyoto Dst hourly |
-| `kp` | GFZ daily `Kp_ap_Ap_SN_F107_since_1932.txt` | GFZ daily (state snapshot / packaged) |
+| `kp` | GFZ daily `Kp_ap_Ap_SN_F107_since_1932.txt` | GFZ daily (state snapshot / packaged); временный fallback — NOAA preliminary Kp только по закрытым бинам без GFZ |
 | `sunspot_number_raw`, `solar_flux_f107_raw` | GFZ daily | GFZ daily |
-| `kp_est` | не используется | NOAA Kp 7-day, только диагностика |
+| `kp_est` | не используется | NOAA Kp 7-day: закрытый fallback для `kp` и диагностика |
+| `propagated-solar-wind` | не используется | NOAA SWPC 7-day propagated solar wind: backfill RTSW по `time_tag` (L1) |
 
 Правила live-контракта:
 
@@ -56,8 +57,14 @@ SN и F10.7 — из одного и того же файла GFZ.
    перезаписываются значениями GFZ, чтобы обучение и live использовали один
    и тот же источник Kp/SN/F10.7.
 2. Солнечный ветер RTSW не заполняется вперёд и не интерполируется: час с
-   менее чем 30 валидными минутами остаётся `NaN`.
-3. В live-режиме отсутствие свежих данных RTSW/Kyoto/GFZ или недостаточное
+   менее чем 30 валидными минутами остаётся `NaN`. 7-дневный
+   `propagated-solar-wind` используется только как исторический backfill по
+   L1-метке `time_tag` (не по `propagated_time_tag`), существующие RTSW-строки
+   имеют приоритет; синтетическое заполнение запрещено.
+3. NOAA provisional Kp допускается только для уже закрытых бинов и только
+   при отсутствии GFZ; источник фиксируется в `kp_source`, последний
+   закрытый бин должен быть не старше 12 ч.
+4. В live-режиме отсутствие свежих данных RTSW/Kyoto/GFZ или недостаточное
    покрытие 72-часового контекста приводит к `status="stale"` и отказу
    выдавать вероятность (fail-closed). Подробности — в
    `docs/LIVE_CAUSALITY.md`.
@@ -117,17 +124,22 @@ target-бин (для горизонта 6 ч это `t+6h`, `t+7h`, `t+8h` дл
 
 ## 6. Выбор финальной модели
 
-- **Primary-кандидат:** `live_omni_gfz_pmf_tail_base` — `P(Kp >= 5)` из
-  PMF live-совместимого ансамбля 1995–2022 (LightGBM + causal transformer,
-  issue-phase/UTC-hour признаки). Это единственный замороженный кандидат
-  LIVE-пакета; storm-gated/expert-головы из замороженного FINISH-пакета в
-  LIVE-пакет не переносились.
+- **Primary-кандидат:** `live_omni_gfz_pmf_tail_v2` — `P(Kp >= 5)` из
+  PMF live-совместимого ансамбля 1995–2022 (LightGBM `tier`/`weighted` +
+  causal transformer + расширенные причинные rolling/EWM/anomaly/trend и
+  Kp-event признаки, 303 признака) с бинарными storm-специалистами
+  `P(Kp >= 5/6/7/8)`, validation-only логит-стеком хвостов и
+  tail-constrained реконструкцией PMF. Это единственный замороженный
+  кандидат LIVE-пакета; storm-gated/expert-головы из замороженного
+  FINISH-пакета в LIVE-пакет не переносились.
 - **Baselines:** климатология (validation prevalence, перенесённая на test
   без пересчёта) и persistence (последний доступный Kp-бин с задержкой 1 ч)
   обязательны для сравнения и не участвуют в выборе финальной модели.
 - **Правило:** выбор PMF-ансамбля (LGBM objective, температуры, веса смеси,
-  early stopping) сделан только на validation 2023. Test 2024–2025 не
-  используется для выбора модели, порога, калибратора или гиперпараметров.
+  early stopping), storm-специалистов (early stopping), логит-стека хвостов
+  и `alpha` tail-смеси (CRPS-slack правило) сделан только на validation
+  2023. Test 2024–2025 не используется для выбора модели, порога,
+  калибратора, `alpha` или гиперпараметров.
 
 ## 7. Метрики
 
@@ -228,7 +240,7 @@ Storm-эпизод — максимальная последовательнос
 ├── MODEL_CARD.md         # карточка модели, метрики и ограничения
 ├── DATA.md               # источники данных и live-контракт
 ├── docs/LIVE_CAUSALITY.md
-├── model/                # свежие веса, config, scaler, калибраторы, ensemble_predictions.npz
+├── model/                # веса LGBM/transformer + event_lgbm/, config, scaler, калибраторы, ensemble_predictions.npz
 ├── data/omni/            # OMNI2 1995–2025 (солнечный ветер/IMF/Dst)
 ├── data/gfz/             # GFZ Kp/SN/F10.7 (единый источник Kp и target)
 ├── swxlib/, swx_transformer/

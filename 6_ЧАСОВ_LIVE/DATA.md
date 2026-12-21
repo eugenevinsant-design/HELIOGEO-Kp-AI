@@ -37,18 +37,37 @@ GFZ Kp раскладывается на почасовые строки вну�
 |---|---|---|
 | `speed`, `density`, `bt`, `by_gsm`, `bz_gsm` | NOAA SWPC RTSW 1-min JSON (`rtsw_mag_1m.json`, `rtsw_wind_1m.json`), active primary spacecraft | среднее за UTC-час только если ≥30 валидных минут; иначе `NaN`; без forward-fill |
 | `dst` | NOAA SWPC Kyoto Dst hourly JSON | как есть по UTC-часу |
-| `kp` | GFZ daily | закрытый 3-ч бин + `kp_publication_delay_hours=1`; доступен через `kp_available` |
+| `kp` | GFZ daily; при отсутствии свежего закрытого бина — NOAA planetary K-index как временный fallback | закрытый 3-ч бин (`bin_start + 3h <= issue_time`) + `kp_publication_delay_hours=1`; fallback только по уже закрытым бинам и только там, где GFZ пуст; поле `kp_source` = `GFZ_daily` / `NOAA_SWPC_preliminary_Kp` / `missing` |
 | `sunspot_number_raw`, `solar_flux_f107_raw` | GFZ daily | сдвиг на 2 суток (`shift(2)`) |
-| `kp_est` | NOAA planetary K-index 7-day | только диагностика в JSON, в признаки не входит |
+| `kp_est` | NOAA planetary K-index 7-day | временный fallback для `kp` только по закрытым бинам без GFZ (см. выше) и диагностика в JSON |
 | NOAA 10cm flux | SWPC summary | только диагностика |
+| `propagated-solar-wind` 7-day | NOAA SWPC geospace product | backfill истории RTSW по `time_tag` (L1-измерение), без синтетики; значения совпадают с RTSW 1-min |
 
 Состояние коллектора хранится в `6_ЧАСОВ_LIVE/state/live/`:
 
 - `accum/` — накопленные часовые ряды RTSW/Dst/Kp (`*.pkl`), объединяемые
-  по UTC без синтетического заполнения;
+  по UTC без синтетического заполнения; RTSW-накопления дополняются
+  7-дневным `propagated-solar-wind` backfill'ом (индексируется по `time_tag`,
+  существующие RTSW-строки имеют приоритет на пересечении);
 - `gfz_latest.txt`, `f107_10cm.json` — последние снимки GFZ и диагностики;
-- `last_refresh.json` — отчёт последнего обновления и ошибки feed;
+- `last_refresh.json` — отчёт последнего обновления и ошибки feed (включая
+  `propagated_mag`/`propagated_wind`);
 - `latest_prediction.json` — последний оперативный прогноз (включая stale).
+
+### Propagated backfill: почему по `time_tag`
+
+`propagated-solar-wind` содержит L1-метку наблюдения `time_tag` и
+вспомогательную баллистическую оценку прихода к Земле
+`propagated_time_tag` (примерно +41–67 мин). На 1427 пересекающихся минутных
+строках значения `speed`, `density`, `bt`, `bz`, `by` побитово совпали с
+накопленным raw RTSW (`max abs diff = 0.0`). Поэтому backfill индексируется
+по `time_tag` и сливается с той же временной базой RTSW; `propagated_time_tag`
+намеренно игнорируется, иначе в одной таблице смешались бы две временные
+базы с дублированием и сдвигом строк. OMNI2 в обучении уже приведён к
+времени у носа Земли, тогда как live RTSW/propagated индексируется по L1;
+этот известный сдвиг ~45 мин зафиксирован как ограничение live-контракта и
+не является утечкой будущего (live-строки всё равно отсекаются строго до
+`issue_time`).
 
 ## Причинная обработка
 
@@ -64,15 +83,25 @@ GFZ Kp раскладывается на почасовые строки вну�
 - Issue-phase признаки (`issue_phase_1h/2h/3h`) кодируют фазу часа выпуска
   внутри 3-часового цикла: для горизонта 6 ч это расстояния до целевого
   бина 4/5/6 ч соответственно; UTC-гармоники используют час выпуска.
+- v2-признаки (`swxlib/distributional_lgbm.py::make_features`) дополнительно
+  строят причинные rolling-средние/экстремумы (3–48 ч), EWM (3/12/48 ч),
+  аномалии и тренды, производные/проекции скорости, Bz, плотности и
+  Newell-связи, а также счётчики и максимумы Kp-событий за 24/48 ч. Все
+  преобразования — только назад по уже сдвинутому на `observation_lag_hours`
+  base-фрейму; на полном контракте 303 признака.
 
 ## Важные ограничения
 
 - OMNI2 — ретроспективный архив; прокси задержки публикации Kp не является
   реконструкцией реальных vintage-выпусков SWPC.
-- Публичный NOAA RTSW endpoint отдаёт только ~24 часа минутных данных.
-  Оперативный live-режим требует накопления ≥36–48 часов истории RTSW,
-  чтобы покрыть 72-часовой контекст с порогом 0.5; до этого
-  `live_predict.py` честно завершается `status="stale"` без вероятности.
+- Публичный NOAA RTSW endpoint отдаёт только ~24 часа минутных данных, но
+  `propagated-solar-wind` даёт 7-дневный backfill по `time_tag`; он не
+  заменяет fail-closed: если feed недоступен, покрытие < 0.5, свежесть или
+  источник нарушены, `live_predict.py` возвращает `status="stale"` без
+  вероятности. Синтетическое заполнение и forward-fill запрещены.
+- NOAA planetary K-index fallback используется только для уже закрытых
+  бинов и только при отсутствии GFZ-значения; в JSON фиксируется
+  `kp_source` и `age_hours_since_close` (порог 12 ч).
 - Обучение и формальная оценка используют 1995–2025; `data/omni/omni2_2026.dat`
   нужен только для причинного live-хвоста текущего года.
 - Для воспроизводимости формальной оценки сеть не требуется.

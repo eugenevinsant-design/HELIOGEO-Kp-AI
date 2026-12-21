@@ -25,6 +25,7 @@ DEFAULT_DATA = ROOT / 'data'
 from swxlib.probability import normalize_mass
 from swxlib.live6h import prepare_live_data as prepare_data
 from swxlib.tiered_6h import (
+    EVENT_THRESHOLDS,
     HORIZON,
     SCHEMA,
     TIER_TOLS,
@@ -34,9 +35,11 @@ from swxlib.tiered_6h import (
     align_components,
     evaluate_artifact,
     fit_ensemble,
+    fit_tail_stack_and_reconstruct,
     tier_metrics,
     tier_point,
     tier_tolerance,
+    train_event_lgbm_bag,
     train_lgbm_bag,
     train_transformer_bag,
 )
@@ -218,6 +221,55 @@ def run_lgbm(config: TieredConfig, data, outdir: Path):
     return summary
 
 
+def run_events(config: TieredConfig, data, outdir: Path):
+    """Train bagged binary storm-tail specialists P(Kp >= threshold) for v2."""
+    from sklearn.metrics import average_precision_score, roc_auc_score
+    outdir.mkdir(parents=True, exist_ok=True)
+    print(f'\n=== Event LGBM specialists: thresholds={EVENT_THRESHOLDS} seeds={config.event_lgbm_seeds} ===',
+          flush=True)
+    summary = {
+        'schema': SCHEMA,
+        'horizon': HORIZON,
+        'thresholds': [float(x) for x in EVENT_THRESHOLDS],
+        'selection_rule': 'validation 2023 only (early stopping per threshold)',
+        'models': {},
+    }
+    for threshold in EVENT_THRESHOLDS:
+        started = time.time()
+        result = train_event_lgbm_bag(config, data, threshold, outdir=outdir)
+        elapsed = time.time() - started
+        bundle = _bundle(
+            result['val_times'], result['val_truth'], result['val_probability'],
+            result['test_times'], result['test_truth'], result['test_probability'],
+        )
+        _save_bundle(outdir / f'event_ge{int(threshold)}_raw_predictions.npz', bundle)
+        y_val = np.asarray(result['val_truth'], dtype=float)
+        label = (y_val >= float(threshold)).astype(int)
+        p_val = np.asarray(result['val_probability'], dtype=float)
+        validation = {
+            'rows': int(len(label)),
+            'positives': int(label.sum()),
+            'mean_probability': float(p_val.mean()),
+            'brier': float(np.mean((p_val - label) ** 2)),
+        }
+        if 0 < int(label.sum()) < len(label):
+            validation['row_ap'] = float(average_precision_score(label, p_val))
+            validation['row_auc'] = float(roc_auc_score(label, p_val))
+        summary['models'][str(int(threshold))] = {
+            'threshold': float(threshold),
+            'pos_weight': float(result['pos_weight']),
+            'models': result['models'],
+            'seeds': result['seeds'],
+            'history': result['history'],
+            'training_seconds': elapsed,
+            'validation': validation,
+        }
+        print(f"  done ge{int(threshold)} in {elapsed:.1f}s; val positives={validation['positives']} "
+              f"row_AP={validation.get('row_ap')}", flush=True)
+    _atomic_json(outdir / 'event_training.json', summary)
+    return summary
+
+
 def run_transformer(config: TieredConfig, data, outdir: Path, resume=False, only_seeds=None):
     outdir.mkdir(parents=True, exist_ok=True)
     print(f'\n=== TieredTransformer bag: seeds={config.transformer_seeds} epochs={config.epochs} ===', flush=True)
@@ -290,6 +342,54 @@ def run_assemble(config: TieredConfig, outdir: Path):
             raise ValueError(f'No aligned rows for {split}')
 
     fit = fit_ensemble(components, config)
+    # v2 tail-aware stage: align validation-fitted storm specialists, fit
+    # validation-only logit tail stackers and reconstruct the PMF tails.
+    event_val, event_test = {}, {}
+    event_meta = {}
+    for threshold in EVENT_THRESHOLDS:
+        event_path = outdir / f'event_ge{int(threshold)}_raw_predictions.npz'
+        if not event_path.exists():
+            raise FileNotFoundError(
+                f'Missing event specialist bundle for Kp>={int(threshold)}: {event_path}')
+        event_bundle = _load_bundle(event_path)
+        for split in ('val', 'test'):
+            ev_times = pd.DatetimeIndex(event_bundle[f'{split}_times'])
+            ev_truth = np.asarray(event_bundle[f'{split}_truth'], dtype=float)
+            ev_prob = np.asarray(event_bundle[f'{split}_probability'], dtype=float)
+            if len(np.unique(ev_times)) != len(ev_times):
+                raise ValueError(
+                    f'Duplicate event prediction times for Kp>={int(threshold)} {split}')
+            lookup = {t: i for i, t in enumerate(ev_times)}
+            comp_times = pd.DatetimeIndex(components[split]['times'])
+            missing = [t for t in comp_times if t not in lookup]
+            if missing:
+                raise ValueError(
+                    f'Event specialist {int(threshold)} {split} is missing '
+                    f'{len(missing)} aligned rows (first: {missing[0]})')
+            order = np.asarray([lookup[t] for t in comp_times], dtype=int)
+            aligned_truth = ev_truth[order]
+            if not np.allclose(aligned_truth, components[split]['truth'],
+                               rtol=0.0, atol=TOL_EPS):
+                raise ValueError(f'Event specialist {int(threshold)} {split} truth mismatch')
+            aligned_prob = ev_prob[order]
+            if split == 'val':
+                event_val[threshold] = aligned_prob
+            else:
+                event_test[threshold] = aligned_prob
+        event_meta[str(int(threshold))] = {
+            'threshold': float(threshold),
+            'val_row_mean': float(np.asarray(event_val[threshold], dtype=float).mean()),
+        }
+    tail = fit_tail_stack_and_reconstruct(
+        fit['val_probability'], fit['test_probability'],
+        event_val, event_test,
+        components['val']['times'], components['val']['truth'], config)
+    final_val_probability = tail['val_probability']
+    final_test_probability = tail['test_probability']
+    sel_ap = tail['validation_selection']['tail5_ap']
+    print(f"  tail reconstruction: alpha={tail['tail_blend_alpha']:.2f}, "
+          f"val target-bin AP={'n/a' if sel_ap is None else format(sel_ap, '.4f')} "
+          f"CRPS={tail['validation_selection']['crps']:.4f}", flush=True)
     weights = {'lgbm': float(fit['weight_lgbm']), 'transformer': float(fit['weight_transformer'])}
     calibrated = {
         'val': {'lgbm': fit['val_lgbm'], 'transformer': fit['val_transformer']},
@@ -301,12 +401,21 @@ def run_assemble(config: TieredConfig, outdir: Path):
           f'val tier={fit["validation_selection"]["tier_accuracy"]:.4f} '
           f'weighted_mae={fit["validation_selection"]["tier_weighted_mae"]:.4f}', flush=True)
 
-    # Verify that evaluate_artifact will see exactly the fitted ensemble PMFs.
+    # Verify that the base (pre-tail) ensemble reconstruction matches the
+    # fitted temperatures/weights, and that the final saved PMFs equal the
+    # validation-selected tail blend applied on top of that base ensemble.
     for split in ('val', 'test'):
-        rebuilt = normalize_mass(weights['lgbm'] * calibrated[split]['lgbm'] +
-                                 weights['transformer'] * calibrated[split]['transformer'])
-        if not np.allclose(rebuilt, fit[f'{split}_probability'], rtol=0, atol=1e-10):
-            raise RuntimeError(f'Ensemble reconstruction mismatch on {split}')
+        rebuilt_base = normalize_mass(
+            weights['lgbm'] * calibrated[split]['lgbm'] +
+            weights['transformer'] * calibrated[split]['transformer'])
+        if not np.allclose(rebuilt_base, fit[f'{split}_probability'], rtol=0, atol=1e-10):
+            raise RuntimeError(f'Base ensemble reconstruction mismatch on {split}')
+        expected_final = normalize_mass(
+            (1.0 - tail['tail_blend_alpha']) * fit[f'{split}_probability'] +
+            tail['tail_blend_alpha'] * tail[f'{split}_reconstructed'])
+        if not np.allclose(expected_final, final_val_probability if split == 'val'
+                           else final_test_probability, rtol=0, atol=1e-10):
+            raise RuntimeError(f'Final tail-ensemble reconstruction mismatch on {split}')
 
     lgbm_aligned = _bundle(
         components['val']['times'], components['val']['truth'], calibrated['val']['lgbm'],
@@ -317,8 +426,8 @@ def run_assemble(config: TieredConfig, outdir: Path):
         components['test']['times'], components['test']['truth'], calibrated['test']['transformer'],
     )
     ensemble_bundle = _bundle(
-        components['val']['times'], components['val']['truth'], fit['val_probability'],
-        components['test']['times'], components['test']['truth'], fit['test_probability'],
+        components['val']['times'], components['val']['truth'], final_val_probability,
+        components['test']['times'], components['test']['truth'], final_test_probability,
     )
     _save_bundle(outdir / 'lgbm_predictions.npz', lgbm_aligned)
     _save_bundle(outdir / 'transformer_predictions.npz', trans_aligned)
@@ -332,7 +441,7 @@ def run_assemble(config: TieredConfig, outdir: Path):
             'truth': components[split]['truth'],
             'lgbm': calibrated[split]['lgbm'],
             'transformer': calibrated[split]['transformer'],
-            'ensemble': fit[f'{split}_probability'],
+            'ensemble': final_val_probability if split == 'val' else final_test_probability,
         }
         comparisons[split] = {
             'ensemble_minus_lgbm': paired_day_bootstrap(
@@ -351,6 +460,7 @@ def run_assemble(config: TieredConfig, outdir: Path):
         'lgbm_candidates': candidates,
         'lgbm_training': {k: v for k, v in lgbm_summary.items() if k != 'candidates'},
         'transformer': json.loads((outdir / 'transformer_training.json').read_text(encoding='utf-8')),
+        'events': json.loads((outdir / 'event_training.json').read_text(encoding='utf-8')),
         'aligned_rows': {
             'val': int(len(components['val']['truth'])),
             'test': int(len(components['test']['truth'])),
@@ -362,6 +472,14 @@ def run_assemble(config: TieredConfig, outdir: Path):
             'weight_lgbm': weights['lgbm'],
             'weight_transformer': weights['transformer'],
             'validation_selection': fit['validation_selection'],
+            'tail_reconstruction': {
+                'thresholds': [float(x) for x in EVENT_THRESHOLDS],
+                'stack_models': tail['stack_models'],
+                'tail_blend_alpha': float(tail['tail_blend_alpha']),
+                'tail_blend_grid': tail['tail_blend_grid'],
+                'validation_selection': tail['validation_selection'],
+                'event_specialists': event_meta,
+            },
         },
         'paired_day_bootstrap': comparisons,
         'data_contract': json.loads((outdir / 'data_contract.json').read_text(encoding='utf-8'))
@@ -456,14 +574,43 @@ def write_report(outdir: Path, config: TieredConfig, metrics: dict, history: dic
                            f"val_tier={100.0*model['best_val_tier_accuracy']:.1f}%")
     if epochs_info:
         lines.append('- Эпохи/лучшие чекпоинты: ' + '; '.join(epochs_info) + '.')
-    temps_text = ', '.join(
+    temp_text = ', '.join(
         f"{name}={entry['temperature']:.3f}"
         for name, entry in history['calibration']['temperatures'].items())
     blend_text = ', '.join(
         f"{name}={w:.2f}" for name, w in history['calibration']['blend_weights'].items())
     lines.append(f"- Сопоставлено строк: validation {history['aligned_rows']['val']}, "
-                 f"test {history['aligned_rows']['test']}; температуры: {temps_text}; "
-                 f"веса смеси: {blend_text}.")
+                 f"test {history['aligned_rows']['test']}; температуры: {temp_text}; "
+                 f"веса базовой смеси: {blend_text}.")
+    events_summary = history.get('events', {})
+    event_parts = []
+    for key, entry in events_summary.get('models', {}).items():
+        v = entry.get('validation', {})
+        ap = v.get('row_ap')
+        auc = v.get('row_auc')
+        event_parts.append(
+            f"Kp≥{key}: val pos={v.get('positives')}, "
+            f"row AP={'—' if ap is None else format(ap, '.4f')}, "
+            f"row AUC={'—' if auc is None else format(auc, '.4f')}")
+    if event_parts:
+        lines.append('- **Storm-специалисты (v2):** бинарные LightGBM-бэгги '
+                     f"({len(events_summary.get('models', {}))} порога × "
+                     f"{len(config.event_lgbm_seeds)} seed) с pos_weight из конфига; "
+                     'early stopping только на validation 2023. ' + '; '.join(event_parts) + '.')
+    tail_cfg = history.get('calibration', {}).get('tail_reconstruction', {})
+    if tail_cfg:
+        stack_kinds = ', '.join(
+            f"{key}={entry.get('kind')}"
+            for key, entry in tail_cfg.get('stack_models', {}).items())
+        sel_tail = tail_cfg.get('validation_selection', {})
+        lines.append('- **Tail-реконструкция PMF (v2):** validation-only логит-стек '
+                     '`P(Kp≥t)` из tail-вероятности базовой PMF и бинарного '
+                     f"специалиста для каждого порога ({stack_kinds}); затем "
+                     'массы внутри Kp-диапазонов сохраняют форму базовой PMF и '
+                     'пересчитываются под откалиброванные хвосты; итоговая PMF — '
+                     f"смесь с validation-выбранным `alpha={tail_cfg.get('tail_blend_alpha'):.2f}` "
+                     f"(val target-bin AP={sel_tail.get('tail5_ap', float('nan')):.4f}, "
+                     f"CRPS={sel_tail.get('crps', float('nan')):.4f}).")
     lines.append('')
 
     lines.append('## Результаты\n')
@@ -581,7 +728,7 @@ def build_config(args):
 
 def main():
     ap = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
-    ap.add_argument('--stage', choices=('smoke', 'all', 'lgbm', 'transformer', 'assemble'), default='all')
+    ap.add_argument('--stage', choices=('smoke', 'all', 'lgbm', 'transformer', 'events', 'assemble'), default='all')
     ap.add_argument('--data-dir', default=str(DEFAULT_DATA))
     ap.add_argument('--output-dir', default=str(DEFAULT_OUTPUT))
     ap.add_argument('--threads', type=int, default=4)
@@ -619,15 +766,19 @@ def main():
     if args.stage == 'smoke':
         run_lgbm(config, data, outdir)
         run_transformer(config, data, outdir)
+        run_events(config, data, outdir)
         run_assemble(config, outdir)
     elif args.stage == 'all':
         run_lgbm(config, data, outdir)
         run_transformer(config, data, outdir)
+        run_events(config, data, outdir)
         run_assemble(config, outdir)
     elif args.stage == 'lgbm':
         run_lgbm(config, data, outdir)
     elif args.stage == 'transformer':
         run_transformer(config, data, outdir)
+    elif args.stage == 'events':
+        run_events(config, data, outdir)
 
 
 if __name__ == '__main__':

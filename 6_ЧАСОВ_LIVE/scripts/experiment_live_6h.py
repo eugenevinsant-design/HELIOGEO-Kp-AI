@@ -28,9 +28,9 @@ if str(ROOT / 'scripts') not in sys.path:
 DEFAULT_DATA = ROOT / 'data'
 DEFAULT_OUTPUT = ROOT / 'model'
 
-from swxlib.tiered_6h import TieredConfig
+from swxlib.tiered_6h import SCHEMA, TieredConfig
 from swxlib.live6h import prepare_live_data
-from tiered_6h import _atomic_json, run_assemble, run_lgbm, run_transformer
+from tiered_6h import _atomic_json, run_assemble, run_events, run_lgbm, run_transformer
 
 
 def build_config(args) -> TieredConfig:
@@ -58,7 +58,7 @@ def build_config(args) -> TieredConfig:
 def main() -> None:
     ap = argparse.ArgumentParser(description=__doc__,
                                  formatter_class=argparse.RawDescriptionHelpFormatter)
-    ap.add_argument('--stage', choices=('lgbm', 'transformer', 'assemble', 'all'), default='all')
+    ap.add_argument('--stage', choices=('lgbm', 'transformer', 'events', 'assemble', 'all'), default='all')
     ap.add_argument('--train-start', type=int, default=1995)
     ap.add_argument('--data-dir', default=str(DEFAULT_DATA))
     ap.add_argument('--output-dir', default=str(DEFAULT_OUTPUT))
@@ -105,7 +105,7 @@ def main() -> None:
           f"{ {k: len(v[0]) for k, v in data['parts'].items()} } "
           f"features={data['parts']['train'][0].shape[1]}", flush=True)
     contract = {
-        'schema': 'tiered_6h_live_v1',
+        'schema': SCHEMA,
         'live_contract': data['live_contract'],
         'raw_columns': [str(c) for c in data['raw'].columns],
         'feature_columns': [str(c) for c in data['features'].columns],
@@ -132,6 +132,8 @@ def main() -> None:
         run_lgbm(config, data, outdir)
     if args.stage in ('transformer', 'all'):
         run_transformer(config, data, outdir, resume=args.resume, only_seeds=args.only_seeds)
+    if args.stage in ('events', 'all'):
+        run_events(config, data, outdir)
     if args.stage == 'all':
         run_assemble(config, outdir)
 

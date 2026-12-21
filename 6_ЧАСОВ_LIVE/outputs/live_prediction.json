@@ -1,26 +1,22 @@
 {
   "model_name": "LIVE — Прогноз на 6 часов",
-  "schema": "tiered_6h_live_v1",
-  "generated_utc": "2026-12-20T23:01:19+00:00",
+  "schema": "tiered_6h_live_v2",
+  "generated_utc": "2026-12-21T09:49:17+00:00",
   "mode": "live",
-  "issue_time_utc": "2026-12-20T23:00:00Z",
-  "target_bin_utc": "2026-12-21T03:00:00Z",
+  "issue_time_utc": "2026-12-21T09:00:00Z",
+  "target_bin_utc": "2026-12-21T15:00:00Z",
   "horizon_hours": 6,
-  "status": "stale",
-  "ok": false,
+  "status": "ok",
+  "ok": true,
   "quality": {
-    "ok": false,
-    "status": "stale",
-    "reasons": [
-      "context_wind_coverage_below_threshold",
-      "critical_features_missing",
-      "kp_stale"
-    ],
+    "ok": true,
+    "status": "ok",
+    "reasons": [],
     "mode": "live",
-    "issue_time_utc": "2026-12-20T23:00:00",
-    "context_rows_available": 280248,
+    "issue_time_utc": "2026-12-21T09:00:00",
+    "context_rows_available": 280258,
     "required_context_rows": 72,
-    "coverage_72h": 0.3333333333333333,
+    "coverage_72h": 1.0,
     "last_wind_age_hours_including_lag": 1.0,
     "thresholds": {
       "min_wind_coverage": 0.5,
@@ -30,81 +26,224 @@
     },
     "sources": {
       "speed": {
-        "last_utc": "2026-12-20T22:00:00",
+        "last_utc": "2026-12-21T08:00:00",
         "age_hours": 1.0
       },
       "density": {
-        "last_utc": "2026-12-20T22:00:00",
+        "last_utc": "2026-12-21T08:00:00",
         "age_hours": 1.0
       },
       "bt": {
-        "last_utc": "2026-12-20T22:00:00",
+        "last_utc": "2026-12-21T08:00:00",
         "age_hours": 1.0
       },
       "by_gsm": {
-        "last_utc": "2026-12-20T22:00:00",
+        "last_utc": "2026-12-21T08:00:00",
         "age_hours": 1.0
       },
       "bz_gsm": {
-        "last_utc": "2026-12-20T22:00:00",
+        "last_utc": "2026-12-21T08:00:00",
         "age_hours": 1.0
       },
       "dst": {
-        "last_utc": "2026-12-20T22:00:00",
+        "last_utc": "2026-12-21T08:00:00",
         "age_hours": 1.0
       },
       "kp": {
-        "last_utc": "2026-12-19T23:00:00",
-        "age_hours": 24.0
+        "last_utc": "2026-12-21T08:00:00",
+        "age_hours": 1.0
       }
     },
     "latest_raw": {
-      "time_utc": "2026-12-20T22:00:00",
+      "time_utc": "2026-12-21T08:00:00",
       "missing": true,
-      "speed": 341.1172413793103,
-      "density": 2.7579310344827586,
-      "bt": 2.717413793103448,
-      "by_gsm": 1.1548275862068966,
-      "bz_gsm": -1.0237931034482757,
-      "dst": 9.0,
-      "kp": null,
+      "speed": 363.94166666666666,
+      "density": 2.0295,
+      "bt": 6.319833333333334,
+      "by_gsm": -3.7221666666666664,
+      "bz_gsm": -3.9143333333333326,
+      "dst": 14.0,
+      "kp": 1.0,
       "wind_source": "NOAA_RTSW",
       "mag_source": "NOAA_RTSW",
       "dst_source": "NOAA_Kyoto"
     },
     "details": {
-      "coverage": 0.3333333333333333,
       "age_hours_including_lag": 1.0,
-      "missing_features": [
-        "kp_available"
-      ],
       "kp": {
-        "last_bin_start_utc": "2026-12-19T21:00:00",
-        "last_bin_close_utc": "2026-12-20T00:00:00",
-        "last_valid_raw_utc": "2026-12-19T23:00:00",
-        "age_hours_since_close": 23.0
-      },
-      "kp_max_age_hours": 12.0
+        "last_bin_start_utc": "2026-12-21T06:00:00",
+        "last_bin_close_utc": "2026-12-21T09:00:00",
+        "last_valid_raw_utc": "2026-12-21T08:00:00",
+        "age_hours_since_close": 0.0,
+        "last_source": "NOAA_SWPC_preliminary_Kp"
+      }
     }
   },
   "feeds": {
     "mode": "live_snapshot",
     "archive_revision_aware": false,
-    "issue_time_utc": "2026-12-20T23:00:00",
-    "frame_last_utc": "2026-12-20T23:00:00",
+    "issue_time_utc": "2026-12-21T09:00:00",
+    "frame_last_utc": "2026-12-21T09:00:00",
     "gfz_source": "C:\\Users\\Евгений\\Desktop\\DATA\\6_ЧАСОВ_LIVE\\state\\live\\gfz_latest.txt",
     "raw_counts": {
-      "mag": 1435,
-      "wind": 1435,
-      "kp_est": 63,
-      "kyoto_dst": 168
+      "mag": 10023,
+      "wind": 10023,
+      "kp_est": 67,
+      "kyoto_dst": 178
     },
-    "wind_last_utc": "2026-12-20T22:00:00",
-    "mag_last_utc": "2026-12-20T22:00:00",
-    "dst_last_utc": "2026-12-20T22:00:00",
-    "kp_last_closed_utc": "2026-12-19T23:00:00",
-    "live_state_last_refresh": "2026-12-20T23:01:00+00:00"
+    "wind_last_utc": "2026-12-21T08:00:00",
+    "mag_last_utc": "2026-12-21T08:00:00",
+    "dst_last_utc": "2026-12-21T08:00:00",
+    "kp_last_closed_utc": "2026-12-21T08:00:00",
+    "live_state_last_refresh": "2026-12-21T09:49:05+00:00"
   },
-  "refresh": null,
-  "message": "Fail-closed: live data are missing/stale/insufficient; no probability output emitted. Use --allow-degraded only for diagnostics."
+  "refresh": {
+    "refreshed_utc": "2026-12-21T09:49:05+00:00",
+    "ok": {
+      "rtsw_mag": {
+        "fetched_rows": 1436,
+        "total_rows": 10068,
+        "last_utc": "2026-12-21T09:44:00"
+      },
+      "rtsw_wind": {
+        "fetched_rows": 1436,
+        "total_rows": 10069,
+        "last_utc": "2026-12-21T09:45:00"
+      },
+      "kp_est": {
+        "fetched_rows": 59,
+        "total_rows": 67,
+        "last_utc": "2026-12-21T06:00:00"
+      },
+      "kyoto_dst": {
+        "fetched_rows": 168,
+        "total_rows": 179,
+        "last_utc": "2026-12-21T09:00:00"
+      },
+      "propagated_mag": {
+        "fetched_rows": 10038,
+        "total_rows": 10068,
+        "first_utc": "2026-12-14T09:28:00",
+        "last_utc": "2026-12-21T09:44:00"
+      },
+      "propagated_wind": {
+        "fetched_rows": 10038,
+        "total_rows": 10069,
+        "first_utc": "2026-12-14T09:28:00",
+        "last_utc": "2026-12-21T09:45:00"
+      },
+      "gfz": {
+        "kp_last_utc": "2026-12-20T21:00:00",
+        "daily_last": "2026-12-20"
+      },
+      "f107_10cm": [
+        {
+          "flux": 82,
+          "time_tag": "2026-12-20T20:00:00"
+        }
+      ]
+    },
+    "errors": {}
+  },
+  "probability": {
+    "pmf_kp_grid": [
+      0.0,
+      0.333333,
+      0.666667,
+      1.0,
+      1.333333,
+      1.666667,
+      2.0,
+      2.333333,
+      2.666667,
+      3.0,
+      3.333333,
+      3.666667,
+      4.0,
+      4.333333,
+      4.666667,
+      5.0,
+      5.333333,
+      5.666667,
+      6.0,
+      6.333333,
+      6.666667,
+      7.0,
+      7.333333,
+      7.666667,
+      8.0,
+      8.333333,
+      8.666667,
+      9.0
+    ],
+    "pmf": [
+      0.05904745,
+      0.09192544,
+      0.11506311,
+      0.11634045,
+      0.11044549,
+      0.10246971,
+      0.08206194,
+      0.06653768,
+      0.05208822,
+      0.03723858,
+      0.02948412,
+      0.02548313,
+      0.0185768,
+      0.01667482,
+      0.01421988,
+      0.00625551,
+      0.00559771,
+      0.00550158,
+      0.00510046,
+      0.00491634,
+      0.00487014,
+      0.00452985,
+      0.00455534,
+      0.0042946,
+      0.00435855,
+      0.00421615,
+      0.00409492,
+      0.00405202
+    ],
+    "expected_kp": 1.9429,
+    "tier_point_kp": 1.3333,
+    "optimal_point_kp": 1.0,
+    "map_kp": 1.0,
+    "q10_kp": 0.3333,
+    "q90_kp": 4.0,
+    "p_kp_ge_5": 0.062343,
+    "p_kp_ge_6": 0.044988,
+    "p_kp_ge_7": 0.030101,
+    "p_kp_ge_8": 0.016722
+  },
+  "alerts": {
+    "storm_threshold_kp": 5.0,
+    "raw_tail_probability": 0.062343,
+    "calibrated_tail_probability": 0.007947,
+    "fit_split": "validation_2023_target_bins",
+    "thresholds": {
+      "0.1": {
+        "threshold": 0.24526999756125983,
+        "alert": false
+      },
+      "0.2": {
+        "threshold": 0.173632098859286,
+        "alert": false
+      }
+    }
+  },
+  "calibration": {
+    "temperatures": {
+      "lgbm_tier": 1.0,
+      "lgbm_weighted": 3.8304131227942957,
+      "transformer": 2.0
+    },
+    "blend_weights": {
+      "lgbm_tier": 0.05,
+      "lgbm_weighted": 0.0,
+      "transformer": 0.95
+    },
+    "tail_blend_alpha": 0.5
+  }
 }

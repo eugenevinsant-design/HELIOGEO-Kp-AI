@@ -32,10 +32,10 @@ import pandas as pd
 
 from .dataset import hourly_grid, load_hourly_frame
 from .distributional_lgbm import make_features
-from .tiered_6h import data_config, prepare_data as _base_prepare_data
+from .tiered_6h import SCHEMA as TIERED_SCHEMA, data_config, prepare_data as _base_prepare_data
 from .probability import apply_temperature, normalize_mass
 
-LIVE_SCHEMA = 'tiered_6h_live_v1'
+LIVE_SCHEMA = TIERED_SCHEMA
 GFZ_FILENAME = 'Kp_ap_Ap_SN_F107_since_1932.txt'
 RAW_COLUMNS = (
     'speed', 'density', 'bt', 'by_gsm', 'bz_gsm', 'dst', 'kp',
@@ -44,6 +44,7 @@ RAW_COLUMNS = (
 LIVE_FEEDS = {
     'rtsw_mag': 'https://services.swpc.noaa.gov/json/rtsw/rtsw_mag_1m.json',
     'rtsw_wind': 'https://services.swpc.noaa.gov/json/rtsw/rtsw_wind_1m.json',
+    'propagated_solar_wind': 'https://services.swpc.noaa.gov/products/geospace/propagated-solar-wind.json',
     'kp_est': 'https://services.swpc.noaa.gov/products/noaa-planetary-k-index.json',
     'kyoto_dst': 'https://services.swpc.noaa.gov/products/kyoto-dst.json',
     'gfz': 'https://kp.gfz.de/app/files/Kp_ap_Ap_SN_F107_since_1932.txt',
@@ -279,6 +280,62 @@ def _http_get(url: str, timeout: int = 60, retries: int = 3) -> bytes:
     raise last if last is not None else RuntimeError(f'fetch failed: {url}')
 
 
+def propagated_to_rtsw(blob: bytes) -> dict[str, pd.DataFrame]:
+    """Convert the 7-day NOAA propagated-solar-wind feed to RTSW-like frames.
+
+    The feed is a list-of-lists table with L1 observation ``time_tag`` and an
+    auxiliary ballistic Earth-arrival ``propagated_time_tag``.  Values at the
+    same ``time_tag`` match the RTSW 1-minute feeds exactly (verified on
+    1427 overlapping minutes against the accumulated RTSW snapshot: zero
+    difference for speed, density, bt/bz/by), so backfill is indexed by
+    ``time_tag`` and merges cleanly into the same RTSW accumulation time
+    base.  ``propagated_time_tag`` is deliberately ignored for indexing: it
+    is a derived future timestamp (~41-67 min after ``time_tag``), whereas
+    the L1 measurement itself is available at ``time_tag`` and is strictly
+    causal under the ``index < issue_time`` cutoff.  Indexing backfill by
+    ``propagated_time_tag`` would mix two time bases inside one accumulated
+    table (duplicating and shifting the raw RTSW rows) instead of seeding
+    the missing history.
+
+    Note: OMNI2 archive rows are already time-shifted to the Earth nose,
+    while live RTSW/propagated rows are indexed at L1 measurement time.
+    That ~45 min time-base offset is a known, documented live-contract
+    limitation; it does not leak future information because live rows are
+    still cut strictly before the issue time.
+    """
+    obj = json.loads(blob.decode('utf-8'))
+    if not obj:
+        raise ValueError('empty propagated-solar-wind feed')
+    if isinstance(obj[0], list):
+        header = [str(x) for x in obj[0]]
+        df = pd.DataFrame(obj[1:], columns=header)
+    else:
+        df = pd.DataFrame(obj)
+    if df.empty or 'time_tag' not in df.columns:
+        raise ValueError('propagated-solar-wind feed has no time_tag column')
+    t = pd.to_datetime(df['time_tag'], utc=True, format='mixed').dt.tz_convert(None)
+    df = df.drop(columns=[c for c in ('time_tag', 'propagated_time_tag') if c in df.columns]).copy()
+    df.index = pd.DatetimeIndex(t)
+    df = df[~df.index.duplicated(keep='last')].sort_index()
+    for col in ('speed', 'density', 'bt', 'by', 'bz', 'bx'):
+        if col not in df:
+            df[col] = np.nan
+        df[col] = pd.to_numeric(df[col], errors='coerce').replace([np.inf, -np.inf], np.nan)
+    mag = pd.DataFrame(index=df.index)
+    mag['bt'] = df['bt']
+    mag['bz_gsm'] = df['bz']
+    mag['by_gsm'] = df['by']
+    mag['bx_gsm'] = df['bx']
+    mag['active'] = True
+    mag['overall_quality'] = 0
+    wind = pd.DataFrame(index=df.index)
+    wind['proton_speed'] = df['speed']
+    wind['proton_density'] = df['density']
+    wind['active'] = True
+    wind['overall_quality'] = 0
+    return {'mag': mag, 'wind': wind}
+
+
 def _records_to_frame(blob: bytes, time_key: str = 'time_tag') -> pd.DataFrame:
     obj = json.loads(blob.decode('utf-8'))
     df = pd.DataFrame(obj)
@@ -412,6 +469,26 @@ def refresh_live_state(data_dir: str | Path, state_dir: str | Path, *, timeout: 
             }
         except Exception as exc:  # noqa: BLE001
             report['errors'][name] = f'{type(exc).__name__}: {exc}'
+    # 7-day propagated solar-wind product: backfill/seed RTSW accumulations so
+    # the 72h causal context can be satisfied immediately after first refresh.
+    # Existing RTSW rows take precedence on overlapping timestamps.
+    try:
+        blob = _http_get(LIVE_FEEDS['propagated_solar_wind'], timeout=timeout)
+        backfill = propagated_to_rtsw(blob)
+        for key, accum_name in (('mag', 'rtsw_mag_1m'), ('wind', 'rtsw_wind_1m')):
+            bf = backfill[key]
+            old = _read_table(accum, accum_name)
+            combined = pd.concat([bf, old]) if not old.empty else bf
+            combined = combined[~combined.index.duplicated(keep='last')].sort_index()
+            _write_table(accum, accum_name, combined)
+            report['ok'][f'propagated_{key}'] = {
+                'fetched_rows': int(len(bf)),
+                'total_rows': int(len(combined)),
+                'first_utc': pd.Timestamp(combined.index[0]).isoformat(),
+                'last_utc': pd.Timestamp(combined.index[-1]).isoformat(),
+            }
+    except Exception as exc:  # noqa: BLE001
+        report['errors']['propagated_solar_wind'] = f'{type(exc).__name__}: {exc}'
     # GFZ daily file: keep the raw text snapshot atomically.
     try:
         blob = _http_get(LIVE_FEEDS['gfz'], timeout=max(timeout, 90))
@@ -495,6 +572,7 @@ def build_live_frame(data_dir: str | Path, state_dir: str | Path, *,
     gfz, gfz_source = load_gfz_snapshot(data_dir, state if use_live else None)
     closed_kp = gfz['kp'].loc[gfz['kp'].index + pd.Timedelta(hours=3) <= issue_time]
     frame['kp'] = expand_gfz_kp(closed_kp, idx)
+    frame['kp_source'] = np.where(frame['kp'].notna(), 'GFZ_daily', 'missing')
     frame['sunspot_number_raw'] = expand_daily_delayed_source(gfz['daily']['sn'], idx)
     frame['solar_flux_f107_raw'] = expand_daily_delayed_source(gfz['daily']['f107'], idx)
     if use_live:
@@ -503,6 +581,18 @@ def build_live_frame(data_dir: str | Path, state_dir: str | Path, *,
         dst_live = live['dst'].reindex(idx)
         frame['kp_est'] = live['kp_est'].reindex(idx)
         raw_counts = dict(live['raw_counts'])
+        # Provisional NOAA planetary Kp may fill only bins already closed by
+        # issue_time and only where the authoritative GFZ snapshot has no bin.
+        provisional = live['kp_est']
+        if len(provisional):
+            provisional = provisional.loc[
+                provisional.index + pd.Timedelta(hours=3) <= issue_time]
+        if len(provisional):
+            prov_expanded = pd.Series(
+                provisional.reindex(idx.floor('3h')).to_numpy(dtype=float), index=idx)
+            fill = frame['kp'].isna() & prov_expanded.notna()
+            frame.loc[fill, 'kp'] = prov_expanded.loc[fill]
+            frame.loc[fill, 'kp_source'] = 'NOAA_SWPC_preliminary_Kp'
     else:
         rtsw = pd.DataFrame(np.nan, index=idx, columns=['speed', 'density', 'bt', 'by_gsm', 'bz_gsm'])
         dst_live = pd.Series(np.nan, index=idx, name='dst')
@@ -583,11 +673,16 @@ def _kp_freshness(frame: pd.DataFrame, issue_time: pd.Timestamp) -> dict:
     bin_start = last_raw_ts.floor('3h')
     bin_close = bin_start + pd.Timedelta(hours=3)
     age = float((issue_time - bin_close).total_seconds() / 3600.0)
+    last_source = None
+    if 'kp_source' in frame.columns and last_raw_ts in frame.index:
+        val = frame.loc[last_raw_ts, 'kp_source']
+        last_source = None if pd.isna(val) else str(val)
     return {
         'last_bin_start_utc': bin_start.isoformat(),
         'last_bin_close_utc': bin_close.isoformat(),
         'last_valid_raw_utc': last_raw_ts.isoformat(),
         'age_hours_since_close': age,
+        'last_source': last_source,
     }
 
 
@@ -688,7 +783,7 @@ def issue_quality(frame: pd.DataFrame, features: pd.DataFrame, issue_time, confi
             }
 
     kp_info = _kp_freshness(frame, issue_time)
-    max_kp_age = 12.0
+    max_kp_age = float(getattr(config, 'max_kp_age_hours_since_close', 12.0))
     details['kp'] = kp_info
     if kp_info.get('age_hours_since_close') is None:
         reasons.append('kp_missing')

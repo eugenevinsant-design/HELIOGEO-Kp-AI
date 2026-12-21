@@ -22,6 +22,76 @@ BASE_MODELS=('lgbm','physics','transition')
 PHYSICAL=['speed','density','bt','bz_gsm','by_gsm','dst','kp_available','newell_log','epsilon_log','dynamic_pressure_npa','viscous_log','southward_bz_integral_6h','southward_bz_integral_24h','newell_log_mean_6h','newell_log_mean_24h','season_sin','season_cos']
 
 
+def _causal_extra_features(base):
+    """Add causal rolling/EWM/trend features available for every horizon.
+
+    Every transformation is backward-looking on the already lagged causal base
+    frame (``observation_lag_hours`` was applied by ``StormFeatures``), so the
+    feature row at issue ``t`` depends only on observations through ``t-1h``.
+    """
+    out = {}
+    eps = 1e-6
+    for name in ('newell_log', 'epsilon_log', 'speed', 'bz_gsm', 'density',
+                 'dynamic_pressure_npa', 'dst', 'kp_available'):
+        if name not in base:
+            continue
+        s = base[name]
+        for w in (3, 6, 12, 24, 48):
+            r = s.rolling(w, min_periods=max(2, w // 2))
+            out[f'{name}_rmean_{w}h'] = r.mean()
+            if w in (12, 24, 48):
+                out[f'{name}_rmax_{w}h'] = r.max()
+                out[f'{name}_rmin_{w}h'] = r.min()
+    for name in ('newell_log', 'speed', 'bz_gsm', 'density', 'kp_available',
+                 'dst', 'dynamic_pressure_npa'):
+        if name not in base:
+            continue
+        for span in (3, 12, 48):
+            out[f'{name}_ewm_{span}h'] = base[name].ewm(
+                span=span, adjust=False, min_periods=2).mean()
+    for name in ('newell_log', 'epsilon_log', 'speed', 'bz_gsm', 'density',
+                 'dst', 'kp_available', 'dynamic_pressure_npa'):
+        if name not in base:
+            continue
+        for lag in (1, 3, 6, 12):
+            lag_col = f'{name}_lag{lag}h'
+            if lag_col in base:
+                out[f'{name}_newdelta_{lag}h'] = base[name] - base[lag_col]
+        for w in (6, 24):
+            out[f'{name}_anom_{w}h'] = base[name] - out[f'{name}_rmean_{w}h']
+    for name in ('newell_log', 'speed', 'kp_available', 'dst', 'dynamic_pressure_npa'):
+        if f'{name}_ewm_3h' in out and f'{name}_ewm_48h' in out:
+            out[f'{name}_fastslow'] = out[f'{name}_ewm_3h'] - out[f'{name}_ewm_48h']
+    for w in (3, 12, 48):
+        out[f'bz_south_mean_{w}h'] = base['bz_south_abs'].rolling(
+            w, min_periods=max(2, w // 2)).mean()
+        out[f'bz_north_mean_{w}h'] = np.maximum(base['bz_gsm'], 0.0).rolling(
+            w, min_periods=max(2, w // 2)).mean()
+    kp = base['kp_available']
+    out['kp_delta_3h_new'] = kp - base.get('kp_available_lag3h', kp.shift(3))
+    out['kp_delta_24h_new'] = kp - base.get('kp_available_lag24h', kp.shift(24))
+    out['kp_ge4_count_24h'] = (kp >= 4.0).astype(float).rolling(24, min_periods=6).sum()
+    out['kp_ge5_count_24h'] = (kp >= 5.0).astype(float).rolling(24, min_periods=6).sum()
+    out['kp_ge5_count_48h'] = (kp >= 5.0).astype(float).rolling(48, min_periods=12).sum()
+    out['kp_max_24h'] = kp.rolling(24, min_periods=6).max()
+    out['kp_max_48h'] = kp.rolling(48, min_periods=12).max()
+    out['newell_x_speed'] = base['newell_log'] * base['speed']
+    out['newell_x_kp'] = base['newell_log'] * kp
+    out['south_bz_x_speed'] = base['bz_south_abs'] * base['speed']
+    out['dst_min_24h'] = base['dst'].rolling(24, min_periods=6).min()
+    out['dynp_ratio_6_24'] = (out['dynamic_pressure_npa_rmean_6h'] /
+                               (out['dynamic_pressure_npa_rmean_24h'] + eps))
+    out['speed_ratio_6_24'] = out['speed_rmean_6h'] / (out['speed_rmean_24h'] + eps)
+    # Linear projection of recent solar-wind trends through the target bin.
+    for name in ('speed', 'bz_gsm', 'newell_log', 'density'):
+        col = base.get(f'{name}_lag3h')
+        if col is not None:
+            slope = (base[name] - col) / 3.0
+            for h in (4, 5, 6):
+                out[f'{name}_proj_{h}h'] = np.clip(base[name] + slope * h, -1e6, 1e6)
+    return pd.DataFrame(out, index=base.index)
+
+
 def make_features(raw, config):
     raw=hourly_grid(raw)
     base=StormFeatures(config).compute(raw)
@@ -38,6 +108,7 @@ def make_features(raw, config):
             base[f'{name}_delayed_2d']=daily.reindex(base.index.normalize()).to_numpy()
         else:
             base[f'{name}_delayed_2d']=np.nan
+    base = pd.concat([base, _causal_extra_features(base)], axis=1)
     return base.replace([np.inf,-np.inf],np.nan)
 
 

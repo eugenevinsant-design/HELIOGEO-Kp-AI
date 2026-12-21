@@ -2,58 +2,41 @@
   "_meta": {
     "bundle": "model\\ensemble_predictions.npz",
     "row_rule": "latest_issue",
-    "display_only_note": "Static plots show one issue row per target bin; latest_issue is the latest operational forecast for the 6h horizon (normally issue=T-4h, causal cutoff=T-5h). Formal target-bin evaluation uses max score over all hourly rows (TASK_SPEC.md) and is reported separately.",
-    "sharp_gamma": 7.0,
-    "peak_std_k": 1.5,
-    "display_lead_bins": 1,
-    "peak_display_note": "Peak scenario is display-only: sharp_gamma + peak_std_k * sigma_gamma, then optionally shifted left by display_lead_bins target bins (3h each). It is NOT a causal forecast, does not alter model probabilities/alerts/formal metrics, and the raw causal sharp forecast is shown separately as a dotted line."
+    "x_axis": "target_bin start (UTC), one point per 3h target bin",
+    "calibration_source": "evaluation/candidate_metrics.json",
+    "display_only_note": "Static plots show one issue row per target bin at X = target_bin. latest_issue is the latest operational forecast for the 6h horizon (normally issue=T-4h, causal cutoff=T-5h). Formal target-bin evaluation uses max score over all hourly rows (TASK_SPEC.md) and is reported separately.",
+    "curves_note": "E[Kp] is the raw PMF mean (gamma=1); tier_point is the Bayes tier rule; P(Kp>=5) is Platt-calibrated on validation 2023 target bins. No display-only peak amplification or time shift is applied."
   },
   "val_2023": {
     "bins": 2875,
     "storm_bins": 80,
-    "mae_expected_kp": 1.758640829745143,
-    "mae_sharp_kp": 0.7631703979332043,
-    "mae_peak_display_kp": 1.1216843203265527,
-    "mae_tier_point": 0.7699710163033527,
-    "corr_expected_kp": 0.6289256257999443,
-    "corr_sharp_kp": 0.6405332202919198,
-    "sharp_gamma": 7.0,
-    "threshold": 0.19098338128916026
+    "mae_expected_kp": 0.8825299598000524,
+    "mae_tier_point": 0.7783188422520955,
+    "corr_expected_kp": 0.636092734371844,
+    "threshold": 0.24526999756125983
   },
   "test_2024": {
     "bins": 2907,
     "storm_bins": 97,
-    "mae_expected_kp": 1.8536538432761431,
-    "mae_sharp_kp": 0.7499413022203855,
-    "mae_peak_display_kp": 1.2115601876006061,
-    "mae_tier_point": 0.7628712314365244,
-    "corr_expected_kp": 0.6582661598025382,
-    "corr_sharp_kp": 0.6682419245278206,
-    "sharp_gamma": 7.0,
-    "threshold": 0.19098338128916026
+    "mae_expected_kp": 0.8936133922622584,
+    "mae_tier_point": 0.7481940156302722,
+    "corr_expected_kp": 0.6700901000075158,
+    "threshold": 0.24526999756125983
   },
   "test_2025": {
     "bins": 2917,
     "storm_bins": 156,
-    "mae_expected_kp": 1.4432760984005935,
-    "mae_sharp_kp": 0.7302600791658663,
-    "mae_peak_display_kp": 1.2560486245519715,
-    "mae_tier_point": 0.7623128858910548,
-    "corr_expected_kp": 0.6992333730947634,
-    "corr_sharp_kp": 0.7145689360548055,
-    "sharp_gamma": 7.0,
-    "threshold": 0.19098338128916026
+    "mae_expected_kp": 0.8121451819093598,
+    "mae_tier_point": 0.7464289862814528,
+    "corr_expected_kp": 0.711624894013368,
+    "threshold": 0.24526999756125983
   },
   "test_2024_2025": {
     "bins": 5824,
     "storm_bins": 253,
-    "mae_expected_kp": 1.648112654779924,
-    "mae_sharp_kp": 0.7400837940387176,
-    "mae_peak_display_kp": 1.2338579881579577,
-    "mae_tier_point": 0.7625915793149354,
-    "corr_expected_kp": 0.696076585164135,
-    "corr_sharp_kp": 0.7089068729719795,
-    "sharp_gamma": 7.0,
-    "threshold": 0.19098338128916026
+    "mae_expected_kp": 0.8528093452843386,
+    "mae_tier_point": 0.7473099856490727,
+    "corr_expected_kp": 0.708953037487664,
+    "threshold": 0.24526999756125983
   }
 }

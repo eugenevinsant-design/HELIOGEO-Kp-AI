@@ -1,7 +1,7 @@
 {
   "model_name": "LIVE — Прогноз на 6 часов",
   "package": "C:\\Users\\Евгений\\Desktop\\DATA\\6_ЧАСОВ_LIVE",
-  "generated_utc": "2026-12-20T23:00:43+00:00",
+  "generated_utc": "2026-12-21T09:47:59+00:00",
   "live_contract": {
     "raw_columns": [
       "speed",
@@ -43,31 +43,29 @@
       "storm_rows_hourly": 239,
       "times_match_saved": true,
       "max_abs_truth_diff_vs_saved": 3.178914393942023e-07,
-      "max_abs_pmf_diff_vs_saved": 2.1828834351200754e-08,
-      "tier_accuracy": 0.7860713870480177,
-      "tier_weighted_mae": 0.8795544261187791,
-      "kp_mae": 0.7868852459016393,
-      "kp_rmse": 1.0532465868303797,
-      "kp_accuracy_0_5": 0.4018137425880712,
+      "max_abs_pmf_diff_vs_saved": 9.424147778824832e-08,
+      "tier_accuracy": 0.7836298104871526,
+      "tier_weighted_mae": 0.8883684621389539,
+      "kp_mae": 0.7969228384296401,
+      "kp_rmse": 1.0636635145028908,
+      "kp_accuracy_0_5": 0.39402395070340657,
       "storm_mean_truth": 5.768479776847979,
-      "storm_mean_tier_point": 3.0111576011157606,
-      "csv": "outputs\\predictions_val.csv"
+      "storm_mean_tier_point": 3.0446304044630406
     },
     "test": {
       "rows_hourly": 17446,
       "storm_rows_hourly": 759,
       "times_match_saved": true,
       "max_abs_truth_diff_vs_saved": 3.178914393942023e-07,
-      "max_abs_pmf_diff_vs_saved": 1.520562557810745e-08,
-      "tier_accuracy": 0.787515762925599,
-      "tier_weighted_mae": 0.9032579442415508,
-      "kp_mae": 0.7830066108754634,
-      "kp_rmse": 1.0626885436393632,
-      "kp_accuracy_0_5": 0.4098933853032214,
+      "max_abs_pmf_diff_vs_saved": 7.972055754423835e-08,
+      "tier_accuracy": 0.7894073139974779,
+      "tier_weighted_mae": 0.8796776993498305,
+      "kp_mae": 0.7678933088769154,
+      "kp_rmse": 1.0414676526614342,
+      "kp_accuracy_0_5": 0.41820474607359853,
       "storm_mean_truth": 5.923583662714098,
-      "storm_mean_tier_point": 3.561703996486605,
-      "csv": "outputs\\predictions_test.csv"
+      "storm_mean_tier_point": 3.7140974967061924
     }
   },
-  "elapsed_seconds": 14.82
+  "elapsed_seconds": 19.98
 }

@@ -1,14 +1,14 @@
-"""Plot observed Kp vs history-ensemble predictions (val 2023, test 2024-2025).
+"""Plot observed Kp vs live-contract ensemble predictions (val 2023, test 2024-2025).
 
 Display-only selection: each 3h target bin is represented by the latest
 available issue row pointing to it (for the 6h horizon normally issue = T-4 h,
-so causal observations end at issue-1 h = T-5 h).  This is distinct from the formal
-TASK_SPEC target-bin evaluation, which scores each bin by the maximum over
-its hourly issue rows; the formal validation/test metrics are stored in the
-evaluation JSON files under this package.  The PMF of the selected row gives
-the predicted expected Kp and tier point.  Alert probability P(Kp>=5) is
-Platt-calibrated on validation target bins and the alert threshold is the
-validation-selected cap-0.1 threshold.
+so causal observations end at issue-1 h = T-5 h).  This is distinct from the
+formal TASK_SPEC target-bin evaluation, which scores each bin by the maximum
+over its hourly issue rows; the formal validation/test metrics are stored in
+the evaluation JSON files under this package.  All plotted curves and metrics
+come directly from the saved model PMF: expected Kp (E[Kp], gamma=1), tier
+point, 10-90% interval and validation-calibrated P(Kp>=5).  There is no
+display-only peak boost or left shift.
 """
 from __future__ import annotations
 
@@ -32,49 +32,9 @@ MODEL_LABEL = 'LIVE — Прогноз на 6 часов'
 import evaluate_final as ef  # noqa: E402
 from swxlib.tiered_6h import KP_GRID, tier_point  # noqa: E402
 
-SHARP_GAMMA = 7.0  # display default chosen by the user (slider gamma=7)
-# Display-only peak scenario parameters (originally diagnosed at gamma=4).
-# The boosted curve is sharp_gamma + PEAK_STD_K * sigma_gamma, optionally
-# shifted left by DISPLAY_LEAD_BINS target bins (3 h each).  It is a purely
-# visual "peak/lead scenario" and never changes probabilities, alerts or
-# the formal TASK_SPEC evaluation.  The raw causal sharp forecast is kept
-# as a separate trace.
-PEAK_STD_K = 1.5
-DISPLAY_LEAD_BINS = 1
 
-
-def sharpened_stats(pmf, gamma: float = SHARP_GAMMA):
-    """Mean and std of Kp under the re-normalized PMF^gamma distribution."""
-    arr = np.asarray(pmf, dtype=float)
-    p = np.clip(arr, 1e-12, None)
-    w = p ** float(gamma)
-    w /= w.sum(axis=1, keepdims=True)
-    mean = w @ KP_GRID
-    var = np.sum(w * (KP_GRID[None, :] - mean[:, None]) ** 2, axis=1)
-    return mean, np.sqrt(np.maximum(var, 0.0))
-
-
-def sharpened_expected(pmf, gamma: float = SHARP_GAMMA) -> np.ndarray:
-    """Re-normalized PMF^gamma expected Kp (gamma=1 is the plain E[Kp])."""
-    return sharpened_stats(pmf, gamma)[0]
-
-
-def peak_display_curve(times, pmf, gamma: float = SHARP_GAMMA,
-                       k: float = PEAK_STD_K,
-                       lead_bins: int = DISPLAY_LEAD_BINS) -> np.ndarray:
-    """Display-only boosted and optionally left-shifted peak scenario."""
-    mean, std = sharpened_stats(pmf, gamma)
-    boosted = np.clip(mean + float(k) * std, 0.0, 9.0)
-    if int(lead_bins) == 0:
-        return boosted
-    series = pd.Series(boosted, index=pd.DatetimeIndex(times))
-    shifted = series.reindex(pd.DatetimeIndex(times) + pd.Timedelta(hours=3 * int(lead_bins)))
-    return shifted.to_numpy(dtype=float)
-
-
-def load_split(path: Path, split: str, row_rule: str = 'latest_issue',
-               peak_k: float = PEAK_STD_K,
-               lead_bins: int = DISPLAY_LEAD_BINS):
+def load_split(path: Path, split: str, row_rule: str = 'latest_issue'):
+    """Return one row per 3h target bin at X = target_bin start (UTC)."""
     with np.load(path, allow_pickle=False) as z:
         issue = pd.DatetimeIndex(z[f'{split}_issue_time'].astype('datetime64[ns]'))
         truth = z[f'{split}_truth'].astype(float)
@@ -98,11 +58,7 @@ def load_split(path: Path, split: str, row_rule: str = 'latest_issue',
     chosen['observation_cutoff'] = chosen['issue_time'] - pd.Timedelta(hours=1)
     chosen_pmf = pmf[chosen['row'].to_numpy()]
     chosen['expected_kp'] = chosen_pmf @ KP_GRID
-    chosen['sharp_kp'], chosen['sharp_std'] = sharpened_stats(chosen_pmf, SHARP_GAMMA)
     chosen['tier_point'] = tier_point(chosen_pmf)
-    chosen['peak_kp'] = peak_display_curve(
-        chosen.index, chosen_pmf, SHARP_GAMMA, peak_k, lead_bins)
-    # 10-90% PMF quantiles for an honest uncertainty band (display only).
     cdf = np.cumsum(chosen_pmf, axis=1)
     idx10 = (cdf < 0.10).sum(axis=1).clip(0, len(KP_GRID) - 1)
     idx90 = (cdf < 0.90).sum(axis=1).clip(0, len(KP_GRID) - 1)
@@ -130,21 +86,16 @@ def storm_spans(times, mask):
 
 
 def plot_timeseries(bins: pd.DataFrame, title: str, threshold: float,
-                    outpath: Path, figsize=(18, 7),
-                    peak_k: float = PEAK_STD_K,
-                    lead_bins: int = DISPLAY_LEAD_BINS) -> None:
+                    outpath: Path, figsize=(18, 7)) -> None:
     fig, (ax1, ax2) = plt.subplots(
         2, 1, figsize=figsize, sharex=True,
         gridspec_kw={'height_ratios': [1.6, 1.0], 'hspace': 0.08})
     times = pd.DatetimeIndex(bins['target_bin'])
     truth = bins['truth'].to_numpy(dtype=float)
     expected = bins['expected_kp'].to_numpy(dtype=float)
-    sharp = bins['sharp_kp'].to_numpy(dtype=float)
-    peak = bins['peak_kp'].to_numpy(dtype=float)
     point = bins['tier_point'].to_numpy(dtype=float)
     prob = bins['calibrated'].to_numpy(dtype=float)
 
-    # Shade all target bins with observed Kp >= 5 in both panels.
     storm_mask = truth >= ef.STORM_THRESHOLD
     for start, end in storm_spans(times, storm_mask):
         ax1.axvspan(start, end, color='#e63946', alpha=0.10, lw=0)
@@ -155,16 +106,10 @@ def plot_timeseries(bins: pd.DataFrame, title: str, threshold: float,
                          bins['q90_kp'].to_numpy(dtype=float),
                          color='#1d70b8', alpha=0.12, lw=0,
                          label='80% интервал PMF (10–90%)')
-    ax1.plot(times, sharp, color='#6ba3d6', lw=0.9, alpha=0.85, ls=':',
-             label=f'Причинный резкий прогноз (PMF^{SHARP_GAMMA:g})')
-    lead_label = (f', сдвиг −{lead_bins * 3}ч' if lead_bins else '')
-    ax1.plot(times, peak, color='#0b4f8a', lw=1.45, alpha=0.98,
-             label=f'Пиковый сценарий (+{peak_k:g}σ{lead_label}; display-only)')
-    ax1.plot(times, expected, color='#8bb8e8', lw=0.9, alpha=0.9, ls='--',
-             label='Плавный E[Kp] (PMF^1)')
-    ax1.plot(times, point, color='#f4a261', lw=0.7, alpha=0.8,
+    ax1.plot(times, expected, color='#1d70b8', lw=1.35, alpha=0.95,
+             label='Модель: E[Kp] из PMF')
+    ax1.plot(times, point, color='#f4a261', lw=0.8, alpha=0.85,
              label='Предсказанный tier-point Kp')
-    # Observed Kp including storm segments, highlighted.
     ax1.plot(times, truth, color='#222222', lw=0.9, alpha=0.95,
              label='Наблюдаемый Kp (target bin)')
     ax1.plot(times[storm_mask], truth[storm_mask], '.', color='#d62828',
@@ -202,36 +147,56 @@ def plot_scatter(all_bins: dict, threshold: float, outpath: Path) -> None:
     for ax, (name, bins) in zip(axes, all_bins.items()):
         truth = bins['truth'].to_numpy(dtype=float)
         expected = bins['expected_kp'].to_numpy(dtype=float)
-        sharp = bins['sharp_kp'].to_numpy(dtype=float)
         point = bins['tier_point'].to_numpy(dtype=float)
-        ax.scatter(truth, sharp, s=8, alpha=0.35, color='#1d70b8',
-                   label=f'Причинный резкий прогноз (γ={SHARP_GAMMA:g})', rasterized=True)
+        ax.scatter(truth, expected, s=8, alpha=0.35, color='#1d70b8',
+                   label='Модель: E[Kp]', rasterized=True)
+        ax.scatter(truth, point, s=5, alpha=0.20, color='#f4a261',
+                   label='Tier-point Kp', rasterized=True)
         ax.plot([0, 9], [0, 9], color='#222222', lw=1.0, ls='--',
                 label='Идеальное совпадение')
         ax.axvline(5.0, color='#d62828', lw=0.9, ls=':')
         ax.axhline(5.0, color='#d62828', lw=0.9, ls=':')
-        mae = float(np.mean(np.abs(sharp - truth)))
-        corr = float(np.corrcoef(truth, sharp)[0, 1])
-        mae_e = float(np.mean(np.abs(expected - truth)))
+        mae = float(np.mean(np.abs(expected - truth)))
+        corr = float(np.corrcoef(truth, expected)[0, 1])
         mae_pt = float(np.mean(np.abs(point - truth)))
         ax.set_title(f'{name}\n'
-                     f'MAE резк.={mae:.2f}, MAE E={mae_e:.2f}, MAE tier={mae_pt:.2f}, r={corr:.3f}')
+                     f'MAE E[Kp]={mae:.2f}, MAE tier={mae_pt:.2f}, r={corr:.3f}')
         ax.set_xlabel('Наблюдаемый Kp')
         if ax is axes[0]:
-            ax.set_ylabel('Резкий прогноз Kp')
+            ax.set_ylabel('Прогноз Kp')
         ax.set_xlim(0.0, 9.2)
         ax.set_ylim(0.0, 9.2)
         ax.grid(alpha=0.2, lw=0.5)
         ax.legend(loc='upper left', fontsize=8, framealpha=0.9)
-    fig.suptitle('Сравнение наблюдаемого и причинного резкого прогноза Kp на target-бинах')
+    fig.suptitle('Сравнение наблюдаемого и прогнозируемого Kp на target-бинах')
     fig.tight_layout()
     outpath.parent.mkdir(parents=True, exist_ok=True)
     fig.savefig(outpath, dpi=160, bbox_inches='tight')
     plt.close(fig)
 
 
+def load_formal_calibration():
+    """Use the same validation-only Platt calibrator / alert threshold as the
+    formal TASK_SPEC evaluation when its JSON exists; fall back to recomputing
+    them from the bundle with the identical validation-only protocol."""
+    import json
+    path = PACKAGE_ROOT / 'evaluation' / 'candidate_metrics.json'
+    if path.exists():
+        try:
+            payload = json.loads(path.read_text(encoding='utf-8'))
+            candidate = payload['candidate']
+            calibrator = candidate['calibration']['model']
+            threshold = float(
+                candidate['alerts']['0.1']['threshold_fixed_from_validation'])
+            return calibrator, threshold, 'evaluation/candidate_metrics.json'
+        except Exception:
+            pass
+    return None, None, 'recomputed_from_bundle'
+
+
 def main() -> None:
     import argparse
+    import json
     parser = argparse.ArgumentParser()
     parser.add_argument('--bundle', type=Path,
                         default=PACKAGE_ROOT / 'model' / 'ensemble_predictions.npz')
@@ -239,23 +204,15 @@ def main() -> None:
                         default='latest_issue')
     parser.add_argument('--outdir', type=Path,
                         default=PACKAGE_ROOT / 'plots')
-    parser.add_argument('--peak-std-k', type=float, default=PEAK_STD_K,
-                        help='Display-only peak boost in PMF-sigma units (0 disables amplitude boost)')
-    parser.add_argument('--display-lead-bins', type=int, choices=(0, 1), default=DISPLAY_LEAD_BINS,
-                        help='Display-only left shift in 3h target bins (not causal, not for alerts)')
     args = parser.parse_args()
     bundle = args.bundle if args.bundle.is_absolute() else PACKAGE_ROOT / args.bundle
     bundle = bundle.resolve()
     row_rule = args.row_rule
-    peak_k = float(args.peak_std_k)
-    lead_bins = int(args.display_lead_bins)
     outdir = args.outdir if args.outdir.is_absolute() else PACKAGE_ROOT / args.outdir
     outdir.mkdir(parents=True, exist_ok=True)
 
-    val = load_split(bundle, 'val', row_rule=row_rule,
-                     peak_k=peak_k, lead_bins=lead_bins)
-    test = load_split(bundle, 'test', row_rule=row_rule,
-                      peak_k=peak_k, lead_bins=lead_bins)
+    val = load_split(bundle, 'val', row_rule=row_rule)
+    test = load_split(bundle, 'test', row_rule=row_rule)
 
     # Validation-only Platt calibrator for G1+ and validation-fixed alarm threshold.
     def cal_bins(bins: pd.DataFrame, calibrator: dict) -> pd.DataFrame:
@@ -264,21 +221,23 @@ def main() -> None:
             out['tail'].to_numpy(dtype=float), calibrator)
         return out
 
-    val_bins = ef.build_target_bins(
-        val['target_bin'].to_numpy(dtype='datetime64[ns]'),
-        val['truth'].to_numpy(dtype=float),
-        val['tail'].to_numpy(dtype=float),
-    )
-    calibrator = ef.fit_calibrator(
-        val_bins['score'].to_numpy(dtype=float),
-        (val_bins['truth'].to_numpy(dtype=float) >= 5.0).astype(int),
-    )
-    sel = ef.select_threshold_fp_day(
-        val_bins.assign(score=ef.apply_calibrator(
-            val_bins['score'].to_numpy(dtype=float), calibrator)),
-        0.1,
-    )
-    threshold = float(sel['threshold'])
+    calibrator, threshold, cal_source = load_formal_calibration()
+    if calibrator is None:
+        val_bins = ef.build_target_bins(
+            val['target_bin'].to_numpy(dtype='datetime64[ns]'),
+            val['truth'].to_numpy(dtype=float),
+            val['tail'].to_numpy(dtype=float),
+        )
+        calibrator = ef.fit_calibrator(
+            val_bins['score'].to_numpy(dtype=float),
+            (val_bins['truth'].to_numpy(dtype=float) >= 5.0).astype(int),
+        )
+        sel = ef.select_threshold_fp_day(
+            val_bins.assign(score=ef.apply_calibrator(
+                val_bins['score'].to_numpy(dtype=float), calibrator)),
+            0.1,
+        )
+        threshold = float(sel['threshold'])
     val = cal_bins(val, calibrator)
     test = cal_bins(test, calibrator)
 
@@ -286,22 +245,19 @@ def main() -> None:
         '_meta': {
             'bundle': str(bundle.relative_to(PACKAGE_ROOT)) if bundle.is_relative_to(PACKAGE_ROOT) else str(bundle),
             'row_rule': row_rule,
+            'x_axis': 'target_bin start (UTC), one point per 3h target bin',
+            'calibration_source': cal_source,
             'display_only_note': (
-                'Static plots show one issue row per target bin; latest_issue is '
-                'the latest operational forecast for the 6h horizon '
+                'Static plots show one issue row per target bin at X = target_bin. '
+                'latest_issue is the latest operational forecast for the 6h horizon '
                 '(normally issue=T-4h, causal cutoff=T-5h). '
                 'Formal target-bin evaluation uses max score over all hourly rows '
                 '(TASK_SPEC.md) and is reported separately.'
             ),
-            'sharp_gamma': SHARP_GAMMA,
-            'peak_std_k': peak_k,
-            'display_lead_bins': lead_bins,
-            'peak_display_note': (
-                'Peak scenario is display-only: sharp_gamma + peak_std_k * '
-                'sigma_gamma, then optionally shifted left by display_lead_bins '
-                'target bins (3h each). It is NOT a causal forecast, does not '
-                'alter model probabilities/alerts/formal metrics, and the raw '
-                'causal sharp forecast is shown separately as a dotted line.'
+            'curves_note': (
+                'E[Kp] is the raw PMF mean (gamma=1); tier_point is the Bayes tier '
+                'rule; P(Kp>=5) is Platt-calibrated on validation 2023 target bins. '
+                'No display-only peak amplification or time shift is applied.'
             ),
         }
     }
@@ -314,36 +270,25 @@ def main() -> None:
     for key, bins in periods.items():
         truth = bins['truth'].to_numpy(dtype=float)
         expected = bins['expected_kp'].to_numpy(dtype=float)
-        sharp = bins['sharp_kp'].to_numpy(dtype=float)
-        peak = bins['peak_kp'].to_numpy(dtype=float)
-        peak_ok = np.isfinite(peak)
         point = bins['tier_point'].to_numpy(dtype=float)
         metrics[key] = {
             'bins': int(len(bins)),
             'storm_bins': int((truth >= 5.0).sum()),
             'mae_expected_kp': float(np.mean(np.abs(expected - truth))),
-            'mae_sharp_kp': float(np.mean(np.abs(sharp - truth))),
-            'mae_peak_display_kp': float(np.mean(np.abs(peak[peak_ok] - truth[peak_ok]))),
             'mae_tier_point': float(np.mean(np.abs(point - truth))),
             'corr_expected_kp': float(np.corrcoef(truth, expected)[0, 1]),
-            'corr_sharp_kp': float(np.corrcoef(truth, sharp)[0, 1]),
-            'sharp_gamma': SHARP_GAMMA,
             'threshold': threshold,
         }
         label = {'val_2023': 'Validation 2023',
                  'test_2024': 'Test 2024',
                  'test_2025': 'Test 2025',
                  'test_2024_2025': 'Test 2024–2025'}[key]
-        scenario = (f', пиковый сценарий +{peak_k:g}σ'
-                    + (f', сдвиг −{lead_bins * 3}ч' if lead_bins else '')
-                    + ' — display-only')
         title = (f'{label}: наблюдаемый Kp и прогноз ({MODEL_LABEL}, '
-                 f'latest issue, данные до issue−1ч{scenario})')
+                 f'latest issue, данные до issue−1ч, X = target-бин)')
         plot_timeseries(
             bins, title, threshold,
             outdir / f'kp_timeseries_{key}.png',
             figsize=(18, 6.5) if key != 'test_2024_2025' else (24, 7),
-            peak_k=peak_k, lead_bins=lead_bins,
         )
 
     plot_scatter(
@@ -352,7 +297,6 @@ def main() -> None:
         outdir / 'kp_pred_vs_actual_scatter.png',
     )
 
-    import json
     (outdir / 'plot_metrics.json').write_text(
         json.dumps(metrics, indent=2, ensure_ascii=False), encoding='utf-8')
     print(json.dumps(metrics, indent=2, ensure_ascii=False))

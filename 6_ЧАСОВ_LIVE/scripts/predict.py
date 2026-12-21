@@ -24,6 +24,7 @@ import time
 
 import numpy as np
 import pandas as pd
+from scipy.special import expit, logit
 import torch
 
 PACKAGE_ROOT = Path(__file__).resolve().parents[1]
@@ -34,12 +35,15 @@ from swxlib.live6h import prepare_live_data  # noqa: E402
 from swxlib.point_decision import optimal_point  # noqa: E402
 from swxlib.probability import apply_temperature, normalize_mass  # noqa: E402
 from swxlib.tiered_6h import (  # noqa: E402
+    EVENT_THRESHOLDS,
     HORIZON,
     KP_GRID,
     TieredConfig,
     TieredTransformer,
     data_config,
     predict_lgbm_probability,
+    reconstruct_pmf_from_tails,
+    tail_probability_rows,
     tier_metrics,
     tier_point,
 )
@@ -188,6 +192,51 @@ def _predict_lgbm_candidate(objective: str, features: pd.DataFrame,
     return normalize_mass(np.mean(np.stack(seed_probs, axis=0), axis=0))
 
 
+def _predict_event_candidate(threshold: float, features: pd.DataFrame,
+                             issue_positions: np.ndarray,
+                             feature_order: list[str] | None = None,
+                             model_dir: Path = MODEL_DIR,
+                             event_summary: dict | None = None) -> np.ndarray:
+    """Average the saved binary LightGBM seeds for one storm threshold."""
+    import lightgbm as lgb
+    model_dir = Path(model_dir)
+    if event_summary is None:
+        event_summary = json.loads(
+            (model_dir / 'event_training.json').read_text(encoding='utf-8'))
+    entry = event_summary['models'][str(int(threshold))]
+    rows = features.iloc[issue_positions]
+    seed_probs = []
+    for item in entry['models']:
+        path = model_dir / 'event_lgbm' / f'ge{int(threshold)}' / item['file']
+        booster = lgb.Booster(model_file=str(path))
+        saved_names = list(booster.feature_name())
+        generic = all(str(c).startswith('Column_') for c in saved_names)
+        if generic:
+            if feature_order is None:
+                raise ValueError(f'{path.name} has generic feature names and no feature_order was given')
+            cols = list(feature_order)
+        else:
+            cols = saved_names
+        if len(cols) != booster.num_feature():
+            raise ValueError(f'{path.name}: expected {booster.num_feature()} features, got {len(cols)}')
+        missing = [c for c in cols if c not in rows.columns]
+        if missing:
+            raise ValueError(f'Missing features for {path.name}: {missing[:5]}')
+        matrix = rows[cols].to_numpy(dtype=np.float32)
+        seed_probs.append(np.asarray(booster.predict(matrix), dtype=float).reshape(-1))
+    if not seed_probs:
+        raise ValueError(f'No saved event specialist seeds for Kp>={int(threshold)}')
+    return np.mean(np.stack(seed_probs, axis=0), axis=0)
+
+
+def _clip_prob(p):
+    return np.clip(np.asarray(p, dtype=float), 1e-5, 1.0 - 1e-5)
+
+
+def _logit_prob(p):
+    return logit(_clip_prob(p))
+
+
 def predict_calibrated_pmf(features: pd.DataFrame, issue_positions: np.ndarray,
                            config: TieredConfig, *,
                            device: str | torch.device = 'auto',
@@ -232,14 +281,53 @@ def predict_calibrated_pmf(features: pd.DataFrame, issue_positions: np.ndarray,
         cal = apply_temperature(components[name], temperatures[name])
         calibrated[name] = cal
         mixed += weight * cal
-    ensemble = normalize_mass(mixed)
-    return {
-        'pmf': ensemble,
+    base_ensemble = normalize_mass(mixed)
+    result = {
+        'pmf': base_ensemble,
+        'base_pmf': base_ensemble,
         'components': components,
         'calibrated_components': calibrated,
         'temperatures': temperatures,
         'blend_weights': blend_weights,
     }
+    tail_cfg = calibration.get('tail_reconstruction')
+    if tail_cfg:
+        thresholds = [float(x) for x in tail_cfg.get('thresholds', EVENT_THRESHOLDS)]
+        alpha = float(tail_cfg.get('tail_blend_alpha', 0.0))
+        event_probs = {}
+        if alpha > 0.0 or any(
+                tail_cfg.get('stack_models', {}).get(str(int(t)), {}).get('kind') == 'logit_stack'
+                for t in thresholds):
+            event_summary = json.loads(
+                (model_dir / 'event_training.json').read_text(encoding='utf-8'))
+            for threshold in thresholds:
+                event_probs[threshold] = _predict_event_candidate(
+                    threshold, features, issue_positions,
+                    feature_order=feature_order, model_dir=model_dir,
+                    event_summary=event_summary)
+        stack_models = tail_cfg.get('stack_models', {})
+        q = np.zeros((len(issue_positions), len(thresholds)), dtype=float)
+        for j, threshold in enumerate(thresholds):
+            base_tail = tail_probability_rows(base_ensemble, threshold)
+            stack = stack_models.get(str(int(threshold)), {})
+            if stack.get('kind') == 'logit_stack':
+                ev = event_probs[threshold]
+                coef = np.asarray(stack['coef'], dtype=float)
+                x = np.column_stack([_logit_prob(base_tail), _logit_prob(ev)])
+                q[:, j] = expit(float(stack['intercept']) + x @ coef)
+            else:
+                q[:, j] = base_tail
+        reconstructed = reconstruct_pmf_from_tails(base_ensemble, q)
+        final_pmf = normalize_mass((1.0 - alpha) * base_ensemble + alpha * reconstructed)
+        result.update({
+            'pmf': final_pmf,
+            'tail_reconstructed_pmf': reconstructed,
+            'event_probabilities': event_probs,
+            'tail_probabilities': q,
+            'tail_blend_alpha': alpha,
+            'tail_thresholds': thresholds,
+        })
+    return result
 
 
 def rebuild_ensemble(data: dict, config: TieredConfig, split: str,

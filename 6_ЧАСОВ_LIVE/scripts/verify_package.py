@@ -193,6 +193,9 @@ def main() -> None:
         'model/lgbm_training.json',
         'model/transformer_training.json',
         'model/transformer/transformer_seed42.pt',
+        'model/event_training.json',
+        'model/event_lgbm/ge5/event_ge5_seed42.txt',
+        'model/event_lgbm/ge8/event_ge8_seed42.txt',
         'model/feature_order.json',
         'model/data_contract.json',
         'model/training_history.json',
@@ -221,6 +224,44 @@ def main() -> None:
     if missing:
         failures.append('required_files')
     print(f"Required files: {len(required) - len(missing)}/{len(required)} present",
+          flush=True)
+
+    # v2 artifacts: every listed storm-specialist booster and the fitted
+    # validation-only tail reconstruction must be present in the package.
+    event_path = PACKAGE_ROOT / 'model' / 'event_training.json'
+    history_path = PACKAGE_ROOT / 'model' / 'training_history.json'
+    event_missing = []
+    event_boosters = 0
+    tail_present = False
+    schema = None
+    if event_path.exists() and history_path.exists():
+        event_summary = json.loads(event_path.read_text(encoding='utf-8'))
+        history_payload = json.loads(history_path.read_text(encoding='utf-8'))
+        schema = history_payload.get('schema')
+        tail_present = bool(
+            history_payload.get('calibration', {}).get('tail_reconstruction', {}).get('stack_models'))
+        for threshold, entry in event_summary.get('models', {}).items():
+            for item in entry.get('models', []):
+                event_boosters += 1
+                rel = (f"model/event_lgbm/ge{int(float(threshold))}/"
+                       f"{item['file']}")
+                if not (PACKAGE_ROOT / rel).exists():
+                    event_missing.append(rel)
+    else:
+        event_missing.extend(['model/event_training.json', 'model/training_history.json'])
+    v2_ok = bool(schema == 'tiered_6h_live_v2' and tail_present and
+                 not event_missing and event_boosters > 0)
+    report['checks']['v2_artifacts'] = {
+        'ok': v2_ok,
+        'schema': schema,
+        'tail_reconstruction_present': tail_present,
+        'event_boosters_listed': event_boosters,
+        'missing_event_boosters': event_missing,
+    }
+    if not v2_ok:
+        failures.append('v2_artifacts')
+    print(f"v2 artifacts: schema={schema}, tail={tail_present}, "
+          f"event boosters={event_boosters} -> {'OK' if v2_ok else 'FAIL'}",
           flush=True)
 
     config = predict.load_config()
